@@ -289,10 +289,15 @@ export default function DocScreen() {
         )}
       </ScrollView>
 
-      <View style={[styles.bar, { paddingBottom: 12 + insets.bottom, backgroundColor: c.bg, borderColor: c.line }]}>
-        <View style={{ flex: 1 }}>
+      <View
+        style={[
+          styles.bar,
+          !one && { flexDirection: 'column', alignItems: 'stretch' },
+          { paddingBottom: 12 + insets.bottom, backgroundColor: c.bg, borderColor: c.line },
+        ]}>
+        <View style={{ flex: one ? 1 : undefined }}>
           <Text style={[styles.small, { color: c.muted }]}>Total</Text>
-          <Text style={[styles.total, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
+          <Text style={[styles.total, { color: c.text }]} numberOfLines={one} adjustsFontSizeToFit={!!one}>
             {money(t.total)}
           </Text>
         </View>

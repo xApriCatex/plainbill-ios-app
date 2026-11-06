@@ -12,6 +12,7 @@ import { useStore } from '@/lib/store';
 import { useUnlock } from '@/lib/unlock';
 import { Button } from '@/ui/Button';
 import { haptic, useColors } from '@/ui/theme';
+import { useBigText } from '@/ui/bigText';
 
 type Tab = 'INV' | 'EST' | 'CLIENTS';
 const TABS: [Tab, string][] = [
@@ -21,6 +22,7 @@ const TABS: [Tab, string][] = [
 ];
 
 export default function Home() {
+  const one = useBigText() ? undefined : 1;
   const c = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -166,7 +168,7 @@ export default function Home() {
                     {r.doc.number} · {showDay(r.doc.issueDay)}
                   </Text>
                 </View>
-                <View style={[styles.right, big && styles.rightStacked]}>
+                <View style={[styles.right, one === undefined && styles.rightStacked]}>
                   <Text style={[styles.amount, { color: c.text }]} numberOfLines={one}>
                     {format(r.total, r.doc.currency)}
                   </Text>

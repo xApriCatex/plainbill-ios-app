@@ -8,8 +8,10 @@ import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
 import { Icon } from '@/ui/Icon';
 import { haptic, useColors } from '@/ui/theme';
+import { useBigText } from '@/ui/bigText';
 
 export default function Pick() {
+  const one = useBigText() ? undefined : 1;
   const c = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();

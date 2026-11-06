@@ -18,6 +18,7 @@ import { DateField } from '@/ui/DateField';
 import { Field, NumberField } from '@/ui/Field';
 import { Icon } from '@/ui/Icon';
 import { haptic, useColors } from '@/ui/theme';
+import { useBigText } from '@/ui/bigText';
 
 const MARK = decimalMark();
 const showMoney = (n: number) => editText(plainCents(n), MARK);
@@ -33,6 +34,7 @@ const readDiscount = (t: string) => {
 };
 
 export default function DocScreen() {
+  const one = useBigText() ? undefined : 1;
   const c = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -340,6 +342,7 @@ function LineRow({
   onRemove: () => void;
   markBad: (key: string, bad: boolean) => void;
 }) {
+  const one = useBigText() ? undefined : 1;
   const c = useColors();
   const offers = useMemo(() => (focused ? suggestions(getState().data, typed, item.id) : []), [focused, typed, item.id]);
   return (
@@ -377,7 +380,7 @@ function LineRow({
           ))}
         </View>
       )}
-      <View style={styles.pair}>
+      <View style={[styles.pair, !one && { flexWrap: 'wrap' }]}>
         <NumberField
           label="Qty"
           style={{ flex: 2 }}
@@ -398,9 +401,9 @@ function LineRow({
           onBad={b => markBad(`p${item.id}`, b)}
           onValue={n => onChange({ unitCents: n })}
         />
-        <View style={styles.amount}>
+        <View style={[styles.amount, !one && { flexBasis: '100%', alignItems: 'flex-start' }]}>
           <Text style={[styles.small, { color: c.muted }]}>Amount</Text>
-          <Text style={[styles.body, { color: c.text, fontVariant: ['tabular-nums'] }]} numberOfLines={1} adjustsFontSizeToFit>
+          <Text style={[styles.body, { color: c.text, fontVariant: ['tabular-nums'] }]} numberOfLines={one} adjustsFontSizeToFit={!!one}>
             {format(lineTotal(item.qtyMilli, item.unitCents), currency)}
           </Text>
         </View>

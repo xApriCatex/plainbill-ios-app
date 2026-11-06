@@ -1,0 +1,147 @@
+// Labelled text fields. Number fields keep what the person types and only pass on a value that reads as a number;
+// anything else is marked in red and kept, so a half-typed "12," never jumps back.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { StyleSheet, Text, TextInput, View, type KeyboardTypeOptions, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+
+import { useColors } from './theme';
+
+type Base = {
+  label: string;
+  style?: StyleProp<ViewStyle>;
+  multiline?: boolean;
+  placeholder?: string;
+  keyboardType?: KeyboardTypeOptions;
+  autoCapitalize?: TextInputProps['autoCapitalize'];
+  autoComplete?: TextInputProps['autoComplete'];
+  textContentType?: TextInputProps['textContentType'];
+  note?: string | null;
+  error?: string | null;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  children?: ReactNode;
+  testID?: string;
+};
+
+export function Field({ value, onChange, ...p }: Base & { value: string; onChange: (s: string) => void }) {
+  return <Box {...p} value={value} onChange={onChange} />;
+}
+
+function Box({
+  label,
+  style,
+  multiline,
+  note,
+  error,
+  value,
+  onChange,
+  children,
+  ...input
+}: Base & { value: string; onChange: (s: string) => void }) {
+  const c = useColors();
+  return (
+    <View style={style}>
+      <Text style={[styles.label, { color: error ? c.toss : c.muted }]}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={onChange}
+        multiline={multiline}
+        placeholderTextColor={c.muted}
+        style={[
+          styles.input,
+          multiline && styles.multi,
+          { color: c.text, backgroundColor: c.card, borderColor: error ? c.toss : c.line },
+        ]}
+        {...input}
+      />
+      {error ? (
+        <Text style={[styles.note, { color: c.toss }]}>{error}</Text>
+      ) : note ? (
+        <Text style={[styles.note, { color: c.muted }]}>{note}</Text>
+      ) : null}
+      {children}
+    </View>
+  );
+}
+
+/**
+ * [value] is the stored number; [show] turns it into what the field shows; [parse] reads typing back (null = not a
+ * number). [onBad] tells the screen while the field holds something unreadable.
+ */
+export function NumberField({
+  value,
+  show,
+  parse,
+  onValue,
+  onBad,
+  bad = 'Not a number',
+  ...p
+}: Base & {
+  value: number;
+  show: (n: number) => string;
+  parse: (s: string) => number | null;
+  onValue: (n: number) => void;
+  onBad?: (bad: boolean) => void;
+  bad?: string;
+}) {
+  const [text, setText] = useState(() => (value ? show(value) : ''));
+  const [wrong, setWrong] = useState(false);
+  const typing = useRef(false);
+
+  const fns = useRef({ show, parse, onBad });
+  useEffect(() => {
+    fns.current = { show, parse, onBad };
+  });
+
+  // A change from elsewhere (an autocomplete pick, a restore) replaces the text unless it already reads as it.
+  useEffect(() => {
+    if (typing.current) return;
+    const f = fns.current;
+    setText(t => (f.parse(t) === value || (!t.trim() && !value) ? t : value ? f.show(value) : ''));
+  }, [value]);
+
+  // A field that goes away (a removed line) no longer holds anything wrong.
+  useEffect(() => () => fns.current.onBad?.(false), []);
+
+  return (
+    <Box
+      {...p}
+      keyboardType={p.keyboardType ?? 'decimal-pad'}
+      value={text}
+      error={wrong ? bad : null}
+      onFocus={() => {
+        typing.current = true;
+        p.onFocus?.();
+      }}
+      onBlur={() => {
+        typing.current = false;
+        const n = parse(text);
+        if (n != null) setText(n ? show(n) : '');
+        p.onBlur?.();
+      }}
+      onChange={t => {
+        setText(t);
+        const n = t.trim() ? parse(t) : 0;
+        const isBad = n == null;
+        setWrong(isBad);
+        onBad?.(isBad);
+        if (n != null && n !== value) onValue(n);
+      }}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  label: { fontSize: 13, lineHeight: 18, fontWeight: '500', marginBottom: 4 },
+  input: {
+    fontSize: 17,
+    lineHeight: 22,
+    minHeight: 44,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  multi: { minHeight: 88, textAlignVertical: 'top', paddingTop: 10 },
+  note: { fontSize: 13, lineHeight: 18, marginTop: 4 },
+});

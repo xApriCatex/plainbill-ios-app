@@ -1,0 +1,109 @@
+// Header buttons. They live in the layout and subscribe to the store themselves, so screens never push header
+// options on every render (which loops the navigator). They navigate with router.push, not <Link asChild>, which
+// rejects array styles on web.
+import { useRouter } from 'expo-router';
+import { Platform, Pressable, StyleSheet, Text } from 'react-native';
+
+import type { Status } from '@/lib/model';
+import * as store from '@/lib/store';
+import { useStore } from '@/lib/store';
+
+import { choose, confirm } from './ask';
+import { Icon } from './Icon';
+import { haptic, useColors } from './theme';
+
+/** Home: My business (name, logo, backups, Unlimited). */
+export function HomeButtons() {
+  const c = useColors();
+  const router = useRouter();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="My business"
+      hitSlop={10}
+      style={styles.text}
+      onPress={() => router.push('/business')}>
+      <Text style={[styles.label, { color: c.text }]}>My business</Text>
+    </Pressable>
+  );
+}
+
+const WORD: Record<Status, string> = { DRAFT: 'draft', SENT: 'sent', PAID: 'paid', CONVERTED: 'turned into invoice' };
+
+/** The document's "more" menu: change its status, turn an estimate into an invoice, duplicate, delete. */
+export function DocMenu({ id }: { id: number }) {
+  const c = useColors();
+  const router = useRouter();
+  const doc = useStore(s => s.data.docs.find(d => d.id === id));
+  if (!doc) return null;
+  const est = doc.kind === 'EST';
+
+  const open = async () => {
+    const statuses: Status[] = (est ? (['DRAFT', 'SENT'] as const) : (['DRAFT', 'SENT', 'PAID'] as const)).filter(s => s !== doc.status);
+    const options = [
+      ...statuses.map(s => `Mark ${WORD[s]}`),
+      ...(est && doc.status !== 'CONVERTED' ? ['Turn into invoice'] : []),
+      'Duplicate',
+      'Delete',
+    ];
+    const i = await choose(options, options.length - 1);
+    if (i < 0) return;
+    const pick = options[i];
+    if (i < statuses.length) {
+      store.setStatus(id, statuses[i]);
+      haptic.decide();
+    } else if (pick === 'Turn into invoice') {
+      const next = store.convertToInvoice(id);
+      if (next != null) router.replace({ pathname: '/doc/[id]', params: { id: String(next) } });
+    } else if (pick === 'Duplicate') {
+      const next = store.duplicate(id);
+      if (next != null) router.replace({ pathname: '/doc/[id]', params: { id: String(next) } });
+    } else if (pick === 'Delete') {
+      const yes = await confirm(`Delete ${doc.number}?`, 'This removes it from the phone. It cannot be undone.', 'Delete', true, 'Keep');
+      if (!yes) return;
+      store.deleteDoc(id);
+      haptic.decide();
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
+    }
+  };
+
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="More" hitSlop={12} style={styles.icon} onPress={open}>
+      <Icon name="ellipsis.circle" color={c.text} />
+    </Pressable>
+  );
+}
+
+/** A client's Delete button. Their documents stay. */
+export function ClientDelete({ id }: { id: number }) {
+  const c = useColors();
+  const router = useRouter();
+  const exists = useStore(s => s.data.clients.some(x => x.id === id));
+  if (!exists) return null;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Delete client"
+      hitSlop={10}
+      style={styles.text}
+      onPress={async () => {
+        const yes = await confirm('Delete this client?', 'Their documents stay, without a client on them.', 'Delete', true, 'Keep');
+        if (!yes) return;
+        store.deleteClient(id);
+        if (router.canGoBack()) router.back();
+        else router.replace('/');
+      }}>
+      <Text style={[styles.label, { color: c.toss }]}>Delete</Text>
+    </Pressable>
+  );
+}
+
+/** iOS 26 puts header buttons in its own glass bubble, so text buttons get a little room inside it. */
+const GLASS = Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) >= 26;
+
+const styles = StyleSheet.create({
+  icon: { padding: 4 },
+  text: { paddingHorizontal: GLASS ? 8 : 0, paddingVertical: 4 },
+  label: { fontSize: 17, lineHeight: 22 },
+});

@@ -1,0 +1,221 @@
+// My business: what goes on every PDF (name, contact, logo, payment notes), defaults for new documents, the
+// backup, restore and spreadsheet export, Unlimited, and the privacy policy.
+import * as DocumentPicker from 'expo-document-picker';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import * as ImagePicker from 'expo-image-picker';
+import { useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import { useState } from 'react';
+import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { logoSrc, readPicked } from '@/lib/files';
+import { decimalMark, editText, isCurrency, parseBp, plainBp } from '@/lib/money';
+import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
+import { sendBackup, sendCsv } from '@/lib/send';
+import * as store from '@/lib/store';
+import { useStore } from '@/lib/store';
+import { PRIVACY, restore as restorePurchase, SITE, useUnlock } from '@/lib/unlock';
+import { confirm, notify } from '@/ui/ask';
+import { Button } from '@/ui/Button';
+import { Field, NumberField } from '@/ui/Field';
+import { haptic, useColors } from '@/ui/theme';
+
+const MARK = decimalMark();
+const CONTACT = 'apricate00@gmail.com';
+
+export default function BusinessScreen() {
+  const c = useColors();
+  const router = useRouter();
+  const b = useStore(s => s.data.business);
+  const sentThisMonth = useStore(s => sentIn(s.sent, s.month));
+  const { unlimited, busy: buying } = useUnlock();
+  const [currency, setCurrency] = useState(b.currency);
+  const [busy, setBusy] = useState<null | 'logo' | 'backup' | 'restore' | 'csv' | 'purchase'>(null);
+
+  const edit = (change: Parameters<typeof store.editBusiness>[0]) => store.editBusiness(change);
+  const logo = logoSrc(b.logo);
+  const currencyOk = isCurrency(currency.trim().toUpperCase());
+
+  const pickLogo = async () => {
+    setBusy('logo');
+    try {
+      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+      if (r.canceled || !r.assets[0]) return;
+      const a = r.assets[0];
+      const wide = (a.width ?? 0) >= (a.height ?? 0);
+      const out = await manipulateAsync(a.uri, [{ resize: wide ? { width: 600 } : { height: 600 } }], {
+        format: SaveFormat.PNG,
+        base64: true,
+      });
+      if (!out.base64) throw new Error('no picture data');
+      store.setLogo(out.base64, 'png');
+      haptic.done();
+    } catch (e) {
+      haptic.no();
+      notify('The logo was not added', `That picture could not be read (${e instanceof Error ? e.message : String(e)}).`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const run = async (what: 'backup' | 'csv') => {
+    setBusy(what);
+    const r = await (what === 'backup' ? sendBackup() : sendCsv());
+    setBusy(null);
+    if (r.result === 'failed') {
+      haptic.no();
+      notify(what === 'backup' ? 'The backup was not made' : 'The spreadsheet was not made', r.message);
+    } else if (r.result === 'sent') haptic.done();
+  };
+
+  const restoreBackup = async () => {
+    setBusy('restore');
+    try {
+      const r = await DocumentPicker.getDocumentAsync({ type: ['application/json', 'public.json', 'public.data', '*/*'], copyToCacheDirectory: true });
+      if (r.canceled || !r.assets[0]) return;
+      let contents;
+      try {
+        contents = store.readBackupText(await readPicked(r.assets[0].uri));
+      } catch (e) {
+        haptic.no();
+        notify('Nothing was restored', e instanceof Error ? e.message : String(e));
+        return;
+      }
+      const yes = await confirm(
+        'Replace what is on this phone?',
+        `The backup has ${contents.summary}. Everything Plainbill holds on this phone now will be replaced by it. If you are not sure, make a backup of this phone first.`,
+        'Replace',
+        true,
+      );
+      if (!yes) return;
+      await store.restore(contents);
+      setCurrency(store.getState().data.business.currency);
+      haptic.done();
+      notify('Backup restored', `Plainbill now holds ${contents.summary}.`);
+    } catch (e) {
+      haptic.no();
+      notify('Nothing was restored', e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const restoreBought = async () => {
+    setBusy('purchase');
+    const r = await restorePurchase();
+    setBusy(null);
+    if (r === 'restored') notify('Unlimited is on', 'Thank you for supporting Plainbill.');
+    else if (r === 'none') notify('No earlier purchase found', 'This Apple Account has not bought Unlimited.');
+    else notify('Couldn’t check with the App Store', 'Check your connection and try again.');
+  };
+
+  return (
+    <ScrollView
+      style={{ backgroundColor: c.bg }}
+      contentInsetAdjustmentBehavior="automatic"
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.wrap}>
+      <Text style={[styles.lead, { color: c.muted }]}>This goes at the top of every PDF you send.</Text>
+      <Field label="Business name" value={b.name} onChange={name => edit({ name })} autoCapitalize="words" textContentType="organizationName" />
+      <Field label="Address" multiline value={b.address} onChange={address => edit({ address })} textContentType="fullStreetAddress" />
+      <Field
+        label="Email"
+        value={b.email}
+        onChange={email => edit({ email })}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoComplete="email"
+        textContentType="emailAddress"
+      />
+      <Field label="Phone" value={b.phone} onChange={phone => edit({ phone })} keyboardType="phone-pad" textContentType="telephoneNumber" />
+
+      <View style={[styles.card, { backgroundColor: c.card, borderColor: c.line }]}>
+        <Text style={[styles.label, { color: c.muted }]}>Logo</Text>
+        {logo ? (
+          <Image source={{ uri: logo }} style={styles.logo} resizeMode="contain" accessibilityLabel="Your logo" />
+        ) : (
+          <Text style={[styles.body, { color: c.muted }]}>No logo yet. It goes in the top corner of the PDF.</Text>
+        )}
+        <View style={styles.pair}>
+          <Button label={logo ? 'Change logo' : 'Add logo'} kind="secondary" busy={busy === 'logo'} onPress={pickLogo} style={{ flex: 1 }} />
+          {logo && <Button label="Remove logo" kind="plain" onPress={() => store.setLogo(null)} style={{ flex: 1 }} />}
+        </View>
+      </View>
+
+      <Field
+        label="Payment notes (bank details, how to pay)"
+        multiline
+        value={b.paymentNotes}
+        onChange={paymentNotes => edit({ paymentNotes })}
+        note="Printed at the foot of every invoice."
+      />
+
+      <Text style={[styles.section, { color: c.text }]}>New documents</Text>
+      <View style={styles.pair}>
+        <Field
+          label="Currency for new documents"
+          style={{ flex: 1 }}
+          value={currency}
+          autoCapitalize="characters"
+          error={currencyOk ? null : 'A three-letter code, like USD'}
+          onChange={t => {
+            setCurrency(t);
+            const code = t.trim().toUpperCase();
+            if (isCurrency(code)) edit({ currency: code });
+          }}
+          onBlur={() => {
+            if (currencyOk) setCurrency(currency.trim().toUpperCase());
+          }}
+        />
+        <NumberField
+          label="Usual tax %"
+          style={{ flex: 1 }}
+          value={b.defaultTaxBp}
+          show={n => editText(plainBp(n), MARK)}
+          parse={t => parseBp(t, MARK)}
+          bad="Not a percentage"
+          onValue={defaultTaxBp => edit({ defaultTaxBp })}
+        />
+      </View>
+
+      <Text style={[styles.section, { color: c.text }]}>Your data</Text>
+      <Text style={[styles.body, { color: c.muted }]}>
+        Everything stays on this phone. A backup file holds all of it; keep a copy somewhere else, like Files or your email,
+        so a lost phone does not lose your invoices.
+      </Text>
+      <Button label="Back up" kind="secondary" busy={busy === 'backup'} disabled={!!busy && busy !== 'backup'} onPress={() => run('backup')} />
+      <Button label="Restore" kind="secondary" busy={busy === 'restore'} disabled={!!busy && busy !== 'restore'} onPress={restoreBackup} />
+      <Button label="Export spreadsheet (CSV)" kind="secondary" busy={busy === 'csv'} disabled={!!busy && busy !== 'csv'} onPress={() => run('csv')} />
+
+      <Text style={[styles.section, { color: c.text }]}>Plan</Text>
+      <Text style={[styles.body, { color: c.muted }]}>
+        {unlimited
+          ? 'Unlimited is on. Thank you for supporting Plainbill.'
+          : `Free: ${Math.min(sentThisMonth, FREE_PER_MONTH)} of ${FREE_PER_MONTH} invoices sent this month. Estimates are always unlimited.`}
+      </Text>
+      {!unlimited && <Button label="Get Unlimited" onPress={() => router.push('/unlock')} />}
+      <Button label="Restore purchase" kind="plain" busy={busy === 'purchase'} disabled={buying} onPress={restoreBought} />
+
+      <Text style={[styles.small, { color: c.muted }]}>Saved as you type. Nothing leaves your phone unless you send a PDF.</Text>
+      <View style={styles.links}>
+        <Button label="Privacy policy" kind="plain" onPress={() => WebBrowser.openBrowserAsync(PRIVACY)} />
+        <Button label="Help" kind="plain" onPress={() => WebBrowser.openBrowserAsync(SITE)} />
+        <Button label={`Contact: ${CONTACT}`} kind="plain" onPress={() => Linking.openURL(`mailto:${CONTACT}?subject=Plainbill`).catch(() => notify('Write to', CONTACT))} />
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { padding: 16, gap: 14, paddingBottom: 48 },
+  lead: { fontSize: 15, lineHeight: 21 },
+  section: { fontSize: 20, lineHeight: 26, fontWeight: '700', marginTop: 10 },
+  body: { fontSize: 16, lineHeight: 22 },
+  small: { fontSize: 13, lineHeight: 18, textAlign: 'center', marginTop: 10 },
+  label: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
+  card: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 14, gap: 12 },
+  logo: { width: '100%', height: 96 },
+  pair: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  links: { alignItems: 'center', gap: 0 },
+});

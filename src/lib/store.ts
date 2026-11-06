@@ -1,0 +1,277 @@
+// App state: the business, clients, invoices and estimates, saved as one file on the phone as the person types.
+import { useSyncExternalStore } from 'react';
+import { getLocales } from 'expo-localization';
+import { AppState } from 'react-native';
+
+import { readBackup, restored, type Contents } from './backup';
+import { deleteLogo, saveLogo } from './files';
+import { dayOf, emptyBusiness, type Data, type Kind } from './model';
+import * as ops from './ops';
+import * as sends from './sends';
+import { readSecret, readText, writeSecret, writeText } from './storage';
+
+export type State = {
+  ready: boolean;
+  data: Data;
+  /** Today in days since 1970, in the phone's calendar; moves on at midnight and when the app comes back. */
+  today: number;
+  /** "2026-11": the month the free sends are counted in. */
+  month: string;
+  /** Invoices sent on the free plan, as "2026-11:INV-0004". */
+  sent: readonly string[];
+  /** The data file is there but could not be read. Nothing is saved over it, so nothing is lost. */
+  loadFailed: boolean;
+  /** The last save failed (a full phone, say). Kept in memory and tried again on the next change or return. */
+  saveFailed: boolean;
+  /** Goes up on every restore, so screens opened before it know their document may be gone. */
+  era: number;
+};
+
+const DATA_FILE = 'plainbill.json';
+const SENT_KEY = 'sent';
+
+function localCurrency(): string {
+  try {
+    const c = getLocales()[0]?.currencyCode;
+    return c && /^[A-Z]{3}$/.test(c) ? c : 'USD';
+  } catch {
+    return 'USD';
+  }
+}
+
+const empty = (): Data => ({ business: emptyBusiness(localCurrency()), clients: [], docs: [], items: [] });
+
+let state: State = {
+  ready: false,
+  data: empty(),
+  today: dayOf(new Date()),
+  month: sends.monthOf(new Date()),
+  sent: [],
+  loadFailed: false,
+  saveFailed: false,
+  era: 0,
+};
+const listeners = new Set<() => void>();
+
+function set(next: Partial<State>) {
+  state = { ...state, ...next };
+  listeners.forEach(l => l());
+}
+
+export function getState() {
+  return state;
+}
+
+export function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+
+/** Pick a single value (or a piece of the data, which keeps its identity until it changes). */
+export function useStore<T>(pick: (s: State) => T): T {
+  return useSyncExternalStore(subscribe, () => pick(state), () => pick(state));
+}
+
+// ---- saving: one write at a time, a newer state replaces any waiting one; the file swap itself is atomic ----
+let writing: Promise<void> | null = null;
+let pending = false;
+let timer: ReturnType<typeof setTimeout> | null = null;
+
+function saveNow(): Promise<void> {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  if (state.loadFailed) return Promise.resolve();
+  pending = true;
+  if (writing) return writing;
+  writing = (async () => {
+    while (pending) {
+      pending = false;
+      try {
+        await writeText(DATA_FILE, JSON.stringify({ v: 1, ...state.data }));
+        if (state.saveFailed && !pending) set({ saveFailed: false });
+      } catch {
+        if (!state.saveFailed) set({ saveFailed: true });
+        break;
+      }
+    }
+    writing = null;
+  })();
+  return writing;
+}
+
+/** Typing saves a quarter of a second after the last key; leaving the app saves at once. */
+function save() {
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => void saveNow(), 250);
+  (timer as { unref?: () => void }).unref?.();
+}
+
+/** Waits until everything so far is on disk. False when it could not be written. */
+export async function flush(): Promise<boolean> {
+  await saveNow();
+  return !state.saveFailed && !state.loadFailed;
+}
+
+export function retrySave() {
+  return saveNow();
+}
+
+function commit(data: Data) {
+  if (data === state.data) return;
+  set({ data });
+  save();
+}
+
+// ---- start-up ----
+let started = false;
+export async function init() {
+  if (started) return;
+  started = true;
+  let raw: string | null = null;
+  try {
+    raw = await readText(DATA_FILE);
+  } catch {
+    set({ loadFailed: true });
+  }
+  if (raw) {
+    try {
+      const d = JSON.parse(raw);
+      if (!d || typeof d !== 'object' || !d.business || !Array.isArray(d.docs)) throw new Error('shape');
+      set({
+        data: {
+          business: { ...emptyBusiness(localCurrency()), ...d.business },
+          clients: Array.isArray(d.clients) ? d.clients : [],
+          docs: d.docs,
+          items: Array.isArray(d.items) ? d.items : [],
+        },
+      });
+    } catch {
+      set({ loadFailed: true });
+    }
+  }
+  set({ sent: sends.parseSent(await readSecret(SENT_KEY)) });
+  AppState.addEventListener('change', s => {
+    if (s !== 'active') void saveNow();
+    else {
+      if (state.saveFailed) void saveNow();
+      tick();
+    }
+  });
+  tick();
+  set({ ready: true });
+}
+
+// ---- the date: re-checked at midnight while open, and on every return to the app ----
+let midnight: ReturnType<typeof setTimeout> | null = null;
+function tick() {
+  const now = new Date();
+  const today = dayOf(now);
+  const month = sends.monthOf(now);
+  if (today !== state.today || month !== state.month) set({ today, month });
+  if (midnight) clearTimeout(midnight);
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+  midnight = setTimeout(tick, Math.max(1000, next.getTime() - now.getTime()));
+  (midnight as { unref?: () => void }).unref?.();
+}
+
+// ---- documents ----
+export function createDoc(kind: Kind): number {
+  const r = ops.newDoc(state.data, kind, dayOf(new Date()));
+  commit(r.data);
+  return r.id;
+}
+
+export function convertToInvoice(estimateId: number): number | null {
+  const r = ops.convertToInvoice(state.data, estimateId, dayOf(new Date()));
+  if (!r) return null;
+  commit(r.data);
+  return r.id;
+}
+
+export function duplicate(docId: number): number | null {
+  const r = ops.duplicate(state.data, docId, dayOf(new Date()));
+  if (!r) return null;
+  commit(r.data);
+  return r.id;
+}
+
+export const editDoc = (id: number, change: Parameters<typeof ops.editDoc>[2]) => commit(ops.editDoc(state.data, id, change));
+export const setClient = (id: number, clientId: number | null) => commit(ops.setClient(state.data, id, clientId));
+export const setStatus = (id: number, s: Parameters<typeof ops.setStatus>[2]) => commit(ops.setStatus(state.data, id, s));
+export const deleteDoc = (id: number) => commit(ops.deleteDoc(state.data, id));
+export const dropIfEmpty = (id: number) => commit(ops.dropIfEmpty(state.data, id));
+
+export function addItem(docId: number, fill?: Parameters<typeof ops.addItem>[2]): number {
+  const r = ops.addItem(state.data, docId, fill);
+  commit(r.data);
+  return r.id;
+}
+export const editItem = (id: number, change: Parameters<typeof ops.editItem>[2]) => commit(ops.editItem(state.data, id, change));
+export const removeItem = (id: number) => commit(ops.removeItem(state.data, id));
+
+// ---- clients ----
+export function createClient(fill?: Parameters<typeof ops.newClient>[1]): number {
+  const r = ops.newClient(state.data, fill);
+  commit(r.data);
+  return r.id;
+}
+export const editClient = (id: number, change: Parameters<typeof ops.editClient>[2]) => commit(ops.editClient(state.data, id, change));
+export const deleteClient = (id: number) => commit(ops.deleteClient(state.data, id));
+export const dropClientIfBlank = (id: number) => commit(ops.dropClientIfBlank(state.data, id));
+
+// ---- business ----
+export function editBusiness(change: Partial<Omit<Data['business'], 'logo' | 'lastInvoiceNo' | 'lastEstimateNo'>>) {
+  commit({ ...state.data, business: { ...state.data.business, ...change } });
+}
+
+/** Saves the new logo first, then swaps it in, then removes the old file. */
+export function setLogo(base64: string | null, ext = 'png') {
+  const old = state.data.business.logo;
+  const name = base64 ? saveLogo(base64, ext) : null;
+  commit({ ...state.data, business: { ...state.data.business, logo: name } });
+  if (old && old !== name) deleteLogo(old);
+}
+
+// ---- free sends ----
+export function canSend(number: string, unlocked: boolean): boolean {
+  return sends.canSend(state.sent, unlocked, new Date(), number);
+}
+
+/** Counts one free send. Called only after the share sheet says the PDF went somewhere. */
+export function countSend(number: string) {
+  const sent = sends.countSend(state.sent, new Date(), number);
+  set({ sent });
+  void writeSecret(SENT_KEY, JSON.stringify(sent));
+}
+
+// ---- restore ----
+export function readBackupText(text: string): Contents {
+  return readBackup(text);
+}
+
+/** Replaces everything on the phone with the backup in one step. Throws (and changes nothing) when it cannot. */
+export async function restore(c: Contents): Promise<void> {
+  const old = state.data.business.logo;
+  const ext = c.logo?.startsWith('/9j/') ? 'jpg' : 'png';
+  const logo = c.logo ? saveLogo(c.logo, ext) : null;
+  const before = state.data;
+  const wasFailed = state.loadFailed;
+  set({ data: restored(state.data, c, logo), loadFailed: false, era: state.era + 1 });
+  if (!(await flush())) {
+    // Could not write it: put things back as they were, and leave the old file alone.
+    set({ data: before, loadFailed: wasFailed });
+    if (logo) deleteLogo(logo);
+    throw new Error('The phone could not save the restored data. Free up some space and try again.');
+  }
+  if (old && old !== logo) deleteLogo(old);
+}
+
+/** Tests only. */
+export function _reset(data?: Data) {
+  started = false;
+  if (timer) clearTimeout(timer);
+  timer = null;
+  state = { ...state, data: data ?? empty(), sent: [], loadFailed: false, saveFailed: false, ready: false, era: 0 };
+}

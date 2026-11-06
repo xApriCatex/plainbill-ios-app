@@ -1,0 +1,99 @@
+// Choose the client for one document: a saved one, a new one, or none.
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useMemo } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import * as store from '@/lib/store';
+import { useStore } from '@/lib/store';
+import { Icon } from '@/ui/Icon';
+import { haptic, useColors } from '@/ui/theme';
+
+export default function Pick() {
+  const c = useColors();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const id = Number(useLocalSearchParams<{ id: string }>().id);
+  const current = useStore(s => s.data.docs.find(d => d.id === id)?.clientId ?? null);
+  const clients = useStore(s => s.data.clients);
+  const people = useMemo(
+    () => [...clients].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id - b.id),
+    [clients],
+  );
+
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const pick = (clientId: number | null) => {
+    store.setClient(id, clientId);
+    haptic.edge();
+    close();
+  };
+
+  const row = (key: string, text: string, on: boolean, onPress: () => void, sub?: string, strong?: boolean) => (
+    <Pressable
+      key={key}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.photoBg : c.card, borderColor: c.line }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.main, { color: strong ? c.primary : c.text, fontWeight: strong ? '600' : '500' }]} numberOfLines={1}>
+          {text}
+        </Text>
+        {!!sub && (
+          <Text style={[styles.sub, { color: c.muted }]} numberOfLines={1}>
+            {sub}
+          </Text>
+        )}
+      </View>
+      {on && <Icon name="checkmark" size={18} color={c.primary} />}
+    </Pressable>
+  );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <FlatList
+        contentInsetAdjustmentBehavior="automatic"
+        data={people}
+        keyExtractor={p => String(p.id)}
+        contentContainerStyle={{ paddingTop: 12, paddingBottom: 24 + insets.bottom }}
+        ListHeaderComponent={
+          <>
+            {row(
+              'new',
+              '+ New client',
+              false,
+              () => {
+                const cid = store.createClient();
+                store.setClient(id, cid);
+                router.replace({ pathname: '/client/[id]', params: { id: String(cid), fresh: '1' } });
+              },
+              undefined,
+              true,
+            )}
+            {row('none', 'No client', current == null, () => pick(null))}
+          </>
+        }
+        renderItem={({ item: p }) =>
+          row(String(p.id), p.name.trim() || '(no name)', current === p.id, () => pick(p.id), [p.email, p.phone].filter(s => s.trim()).join('  ·  '))
+        }
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 52,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  main: { fontSize: 17, lineHeight: 22 },
+  sub: { fontSize: 14, lineHeight: 19, marginTop: 2 },
+});

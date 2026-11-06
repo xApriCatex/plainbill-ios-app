@@ -1,0 +1,35 @@
+// Browser preview only: the logo is kept as a data: URI in the data itself; shared files become downloads.
+
+export function saveLogo(base64: string, ext: string): string {
+  return `data:${ext === 'jpg' ? 'image/jpeg' : 'image/png'};base64,${base64}`;
+}
+
+export function deleteLogo(_name: string | null) {}
+
+export function logoSrc(name: string | null): string | null {
+  return name?.startsWith('data:') ? name : null;
+}
+
+export async function logoBase64(name: string | null): Promise<string | null> {
+  return name?.startsWith('data:') ? name.slice(name.indexOf(',') + 1) : null;
+}
+
+export function mimeOf(name: string): string {
+  return name.slice(5, name.indexOf(';')) || 'image/png';
+}
+
+export async function logoDataUri(name: string | null): Promise<string | null> {
+  return logoSrc(name);
+}
+
+export function cacheText(fileName: string, text: string): string {
+  return URL.createObjectURL(new Blob([text], { type: fileName.endsWith('.csv') ? 'text/csv' : 'application/json' }));
+}
+
+export function renameInCache(uri: string, _fileName: string): string {
+  return uri;
+}
+
+export async function readPicked(uri: string): Promise<string> {
+  return await (await fetch(uri)).text();
+}

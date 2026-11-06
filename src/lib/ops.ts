@@ -1,0 +1,237 @@
+// Every change to the data as a pure function: old data in, new data out. The store saves the result.
+// Ported from Android Plainbill's Repo.kt and the editor's view model.
+import {
+  blankLine,
+  label,
+  nextNumber,
+  numberPart,
+  PREFIX,
+  type Client,
+  type Data,
+  type Doc,
+  type Item,
+  type Kind,
+  type Status,
+} from './model';
+
+function nextId(rows: readonly { id: number }[]): number {
+  let top = 0;
+  for (const r of rows) if (r.id > top) top = r.id;
+  return top + 1;
+}
+
+/** Hands out the next number for [kind] and moves the business counter on. */
+function claim(data: Data, kind: Kind): { number: string; data: Data } {
+  const est = kind === 'EST';
+  const n = nextNumber(kind, data.docs, est ? data.business.lastEstimateNo : data.business.lastInvoiceNo);
+  const business = est ? { ...data.business, lastEstimateNo: n } : { ...data.business, lastInvoiceNo: n };
+  return { number: label(PREFIX[kind], n), data: { ...data, business } };
+}
+
+function copyItems(items: readonly Item[], fromDoc: number, toDoc: number): Item[] {
+  let id = nextId(items);
+  return items.filter(i => i.docId === fromDoc).map(i => ({ ...i, id: id++, docId: toDoc }));
+}
+
+export function newDoc(data: Data, kind: Kind, today: number, now = Date.now()): { data: Data; id: number } {
+  const c = claim(data, kind);
+  const b = c.data.business;
+  const id = nextId(data.docs);
+  const doc: Doc = {
+    id,
+    kind,
+    number: c.number,
+    clientId: null,
+    issueDay: today,
+    dueDay: kind === 'INV' ? today + 14 : today + 30,
+    status: 'DRAFT',
+    taxBp: b.defaultTaxBp,
+    discountBp: 0,
+    notes: kind === 'INV' ? b.paymentNotes : '',
+    fromEstimateId: null,
+    updatedAt: now,
+    currency: b.currency,
+    snapName: '',
+    snapEmail: '',
+    snapPhone: '',
+    snapAddress: '',
+  };
+  const item: Item = { id: nextId(data.items), docId: id, position: 0, description: '', qtyMilli: 1000, unitCents: 0 };
+  return { id, data: { ...c.data, docs: [...data.docs, doc], items: [...data.items, item] } };
+}
+
+/** Copies an estimate into a new draft invoice; the estimate stays and is marked turned into an invoice. */
+export function convertToInvoice(data: Data, estimateId: number, today: number, now = Date.now()): { data: Data; id: number } | null {
+  const est = data.docs.find(d => d.id === estimateId && d.kind === 'EST');
+  if (!est) return null;
+  const c = claim(data, 'INV');
+  const id = nextId(data.docs);
+  const notes = [est.notes, c.data.business.paymentNotes].filter(s => s.trim()).join('\n\n');
+  const inv: Doc = {
+    ...est,
+    id,
+    kind: 'INV',
+    number: c.number,
+    issueDay: today,
+    dueDay: today + 14,
+    status: 'DRAFT',
+    notes,
+    fromEstimateId: est.id,
+    updatedAt: now,
+  };
+  const docs = data.docs.map(d => (d.id === est.id ? { ...d, status: 'CONVERTED' as Status, updatedAt: now } : d));
+  return { id, data: { ...c.data, docs: [...docs, inv], items: [...data.items, ...copyItems(data.items, est.id, id)] } };
+}
+
+export function duplicate(data: Data, docId: number, today: number, now = Date.now()): { data: Data; id: number } | null {
+  const src = data.docs.find(d => d.id === docId);
+  if (!src) return null;
+  const c = claim(data, src.kind);
+  const id = nextId(data.docs);
+  const copy: Doc = {
+    ...src,
+    id,
+    number: c.number,
+    issueDay: today,
+    dueDay: src.dueDay == null ? null : today + (src.dueDay - src.issueDay),
+    status: 'DRAFT',
+    fromEstimateId: null,
+    updatedAt: now,
+  };
+  return { id, data: { ...c.data, docs: [...data.docs, copy], items: [...data.items, ...copyItems(data.items, src.id, id)] } };
+}
+
+export function editDoc(data: Data, docId: number, change: Partial<Omit<Doc, 'id'>>, now = Date.now()): Data {
+  return { ...data, docs: data.docs.map(d => (d.id === docId ? { ...d, ...change, updatedAt: now } : d)) };
+}
+
+function snap(c: Client | undefined): Pick<Doc, 'snapName' | 'snapEmail' | 'snapPhone' | 'snapAddress'> {
+  return { snapName: c?.name ?? '', snapEmail: c?.email ?? '', snapPhone: c?.phone ?? '', snapAddress: c?.address ?? '' };
+}
+
+/** Choosing a client. On a document already sent, the shown client changes too. */
+export function setClient(data: Data, docId: number, clientId: number | null, now = Date.now()): Data {
+  const d = data.docs.find(x => x.id === docId);
+  if (!d) return data;
+  const c = clientId == null ? undefined : data.clients.find(x => x.id === clientId);
+  const change: Partial<Doc> = { clientId: c ? c.id : null };
+  if (d.status !== 'DRAFT') Object.assign(change, snap(c));
+  return editDoc(data, docId, change, now);
+}
+
+/** Leaving draft keeps a copy of the client as they are now, so later edits to the client do not rewrite it. */
+export function setStatus(data: Data, docId: number, status: Status, now = Date.now()): Data {
+  const d = data.docs.find(x => x.id === docId);
+  if (!d || d.status === status) return data;
+  const change: Partial<Doc> = { status };
+  if (d.status === 'DRAFT' && status !== 'DRAFT' && d.clientId != null) {
+    Object.assign(change, snap(data.clients.find(c => c.id === d.clientId)));
+  }
+  return editDoc(data, docId, change, now);
+}
+
+export function deleteDoc(data: Data, docId: number): Data {
+  return {
+    ...data,
+    docs: data.docs
+      .filter(d => d.id !== docId)
+      .map(d => (d.fromEstimateId === docId ? { ...d, fromEstimateId: null } : d)),
+    items: data.items.filter(i => i.docId !== docId),
+  };
+}
+
+/** A new document left before anything was put in it is thrown away. */
+export function dropIfEmpty(data: Data, docId: number): Data {
+  const d = data.docs.find(x => x.id === docId);
+  if (!d || d.clientId != null || d.status !== 'DRAFT') return data;
+  if (!data.items.filter(i => i.docId === docId).every(blankLine)) return data;
+  // Hand its number back if it was the last one given out, so a document opened and left empty leaves no gap.
+  const out = deleteDoc(data, docId);
+  const est = d.kind === 'EST';
+  const last = est ? out.business.lastEstimateNo : out.business.lastInvoiceNo;
+  if (numberPart(d.number, PREFIX[d.kind]) !== last) return out;
+  const business = est ? { ...out.business, lastEstimateNo: last - 1 } : { ...out.business, lastInvoiceNo: last - 1 };
+  return { ...out, business };
+}
+
+// ---- lines ----
+
+export function addItem(data: Data, docId: number, fill?: Partial<Pick<Item, 'description' | 'unitCents' | 'qtyMilli'>>): { data: Data; id: number } {
+  const mine = data.items.filter(i => i.docId === docId);
+  const position = mine.reduce((m, i) => Math.max(m, i.position + 1), 0);
+  const id = nextId(data.items);
+  const item: Item = { id, docId, position, description: '', qtyMilli: 1000, unitCents: 0, ...fill };
+  return { id, data: touch({ ...data, items: [...data.items, item] }, docId) };
+}
+
+export function editItem(data: Data, itemId: number, change: Partial<Pick<Item, 'description' | 'qtyMilli' | 'unitCents'>>): Data {
+  const it = data.items.find(i => i.id === itemId);
+  if (!it) return data;
+  return touch({ ...data, items: data.items.map(i => (i.id === itemId ? { ...i, ...change } : i)) }, it.docId);
+}
+
+export function removeItem(data: Data, itemId: number): Data {
+  const it = data.items.find(i => i.id === itemId);
+  if (!it) return data;
+  return touch({ ...data, items: data.items.filter(i => i.id !== itemId) }, it.docId);
+}
+
+function touch(data: Data, docId: number, now = Date.now()): Data {
+  return { ...data, docs: data.docs.map(d => (d.id === docId ? { ...d, updatedAt: now } : d)) };
+}
+
+export type Suggestion = { description: string; unitCents: number };
+
+/** Things sold before whose words start with (or contain) what is typed, newest price first, one per wording. */
+export function suggestions(data: Data, typed: string, exceptItem?: number, limit = 4): Suggestion[] {
+  const q = typed.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const updated = new Map(data.docs.map(d => [d.id, d.updatedAt]));
+  const rows = data.items
+    .filter(i => i.id !== exceptItem && i.description.trim())
+    .sort((a, b) => (updated.get(b.docId) ?? 0) - (updated.get(a.docId) ?? 0) || b.id - a.id);
+  const seen = new Set<string>();
+  const starts: Suggestion[] = [];
+  const contains: Suggestion[] = [];
+  for (const i of rows) {
+    const words = i.description.trim();
+    const key = words.toLowerCase();
+    if (seen.has(key) || key === q) continue;
+    if (key.startsWith(q)) starts.push({ description: words, unitCents: i.unitCents });
+    else if (key.includes(q)) contains.push({ description: words, unitCents: i.unitCents });
+    else continue;
+    seen.add(key);
+  }
+  return [...starts, ...contains].slice(0, limit);
+}
+
+// ---- clients ----
+
+export function newClient(data: Data, fill?: Partial<Omit<Client, 'id'>>): { data: Data; id: number } {
+  const id = nextId(data.clients);
+  const c: Client = { id, name: '', email: '', phone: '', address: '', ...fill };
+  return { id, data: { ...data, clients: [...data.clients, c] } };
+}
+
+export function editClient(data: Data, clientId: number, change: Partial<Omit<Client, 'id'>>): Data {
+  return { ...data, clients: data.clients.map(c => (c.id === clientId ? { ...c, ...change } : c)) };
+}
+
+/** Their documents stay. A draft simply has no client any more; a sent one still shows the copy kept at sending. */
+export function deleteClient(data: Data, clientId: number): Data {
+  return {
+    ...data,
+    clients: data.clients.filter(c => c.id !== clientId),
+    docs: data.docs.map(d => (d.clientId === clientId ? { ...d, clientId: null } : d)),
+  };
+}
+
+export function dropClientIfBlank(data: Data, clientId: number): Data {
+  const c = data.clients.find(x => x.id === clientId);
+  if (!c || c.name.trim() || c.email.trim() || c.phone.trim() || c.address.trim()) return data;
+  return deleteClient(data, clientId);
+}
+
+export function docCountFor(data: Data, clientId: number): number {
+  return data.docs.filter(d => d.clientId === clientId).length;
+}

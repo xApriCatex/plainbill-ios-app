@@ -1,0 +1,62 @@
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { useColorScheme } from 'react-native';
+
+import { title } from '@/lib/model';
+import { getState, init, useStore } from '@/lib/store';
+import { startUnlock } from '@/lib/unlock';
+import { ClientDelete, DocMenu, HomeButtons } from '@/ui/HeaderButtons';
+import { useColors } from '@/ui/theme';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+const idOf = (params: unknown) => Number((params as { id?: string } | undefined)?.id);
+
+export default function Layout() {
+  const scheme = useColorScheme();
+  const c = useColors();
+  const ready = useStore(s => s.ready);
+
+  useEffect(() => {
+    init().catch(() => {});
+    startUnlock();
+  }, []);
+
+  useEffect(() => {
+    if (ready) SplashScreen.hideAsync().catch(() => {});
+  }, [ready]);
+
+  const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+  const theme = { ...base, colors: { ...base.colors, background: c.bg, card: c.bg, text: c.text, primary: c.text, border: c.line } };
+
+  return (
+    <ThemeProvider value={theme}>
+      <StatusBar style="auto" />
+      <Stack screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: 'minimal' }}>
+        <Stack.Screen name="index" options={{ title: 'Plainbill', headerLargeTitle: true, headerRight: () => <HomeButtons /> }} />
+        <Stack.Screen
+          name="doc/[id]"
+          options={({ route }) => {
+            const id = idOf(route.params);
+            const d = getState().data.docs.find(x => x.id === id);
+            // No document, no button: a header button returning null still draws an empty glass circle on iOS 26.
+            return { title: d ? `${title(d.kind)} ${d.number}` : '', headerRight: d ? () => <DocMenu id={id} /> : undefined };
+          }}
+        />
+        <Stack.Screen
+          name="client/[id]"
+          options={({ route }) => {
+            const id = idOf(route.params);
+            const known = getState().data.clients.some(x => x.id === id);
+            return { title: 'Client', headerRight: known ? () => <ClientDelete id={id} /> : undefined };
+          }}
+        />
+        <Stack.Screen name="pick/[id]" options={{ title: 'Client', presentation: 'modal' }} />
+        <Stack.Screen name="business" options={{ title: 'My business' }} />
+        <Stack.Screen name="unlock" options={{ presentation: 'modal', headerShown: false }} />
+      </Stack>
+    </ThemeProvider>
+  );
+}

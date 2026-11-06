@@ -1,0 +1,236 @@
+// Home: invoices, estimates and clients, newest first, with one button to start a new one.
+import { useRouter } from 'expo-router';
+import { useMemo, useState, type ReactNode } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { format } from '@/lib/money';
+import { docTotals, overdue, shownClient, showDay, statusWord, type Kind } from '@/lib/model';
+import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
+import * as store from '@/lib/store';
+import { useStore } from '@/lib/store';
+import { useUnlock } from '@/lib/unlock';
+import { Button } from '@/ui/Button';
+import { haptic, useColors } from '@/ui/theme';
+
+type Tab = 'INV' | 'EST' | 'CLIENTS';
+const TABS: [Tab, string][] = [
+  ['INV', 'Invoices'],
+  ['EST', 'Estimates'],
+  ['CLIENTS', 'Clients'],
+];
+
+export default function Home() {
+  const c = useColors();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const [tab, setTab] = useState<Tab>('INV');
+  const ready = useStore(s => s.ready);
+  const loadFailed = useStore(s => s.loadFailed);
+  const docs = useStore(s => s.data.docs);
+  const items = useStore(s => s.data.items);
+  const clients = useStore(s => s.data.clients);
+  const named = useStore(s => !!s.data.business.name.trim());
+  const today = useStore(s => s.today);
+  const sentThisMonth = useStore(s => sentIn(s.sent, s.month));
+  const { unlimited } = useUnlock();
+
+  const rows = useMemo(() => {
+    if (tab === 'CLIENTS') return [];
+    return docs
+      .filter(d => d.kind === tab)
+      .sort((a, b) => b.issueDay - a.issueDay || b.id - a.id)
+      .map(d => ({ doc: d, who: shownClient(d, clients)?.name.trim() ?? '', total: docTotals(d, items).total }));
+  }, [tab, docs, items, clients]);
+
+  const people = useMemo(
+    () => [...clients].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id - b.id),
+    [clients],
+  );
+
+  const openDoc = (id: number, fresh = false) =>
+    router.push({ pathname: '/doc/[id]', params: fresh ? { id: String(id), fresh: '1' } : { id: String(id) } });
+
+  const create = () => {
+    haptic.decide();
+    if (tab === 'CLIENTS') router.push({ pathname: '/client/[id]', params: { id: String(store.createClient()), fresh: '1' } });
+    else openDoc(store.createDoc(tab as Kind), true);
+  };
+
+  const header = (
+    <View style={styles.head}>
+      <View style={[styles.segments, { backgroundColor: c.photoBg }]} accessibilityRole="tablist">
+        {TABS.map(([key, name]) => {
+          const on = tab === key;
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              onPress={() => {
+                if (!on) haptic.edge();
+                setTab(key);
+              }}
+              style={[styles.segment, on && { backgroundColor: c.card }]}>
+              <Text style={[styles.segText, { color: on ? c.text : c.muted, fontWeight: on ? '600' : '500' }]}>{name}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {loadFailed && (
+        <View style={[styles.banner, { backgroundColor: c.banner }]}>
+          <Text style={[styles.bannerText, { color: c.text }]}>
+            Plainbill could not read its saved data, so it is leaving that file untouched and not saving over it. Restore
+            a backup in My business, or contact apricate00@gmail.com.
+          </Text>
+        </View>
+      )}
+      {!named && !loadFailed && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/business')}
+          style={[styles.banner, { backgroundColor: c.card, borderColor: c.line, borderWidth: StyleSheet.hairlineWidth }]}>
+          <Text style={[styles.bannerText, { color: c.text }]}>
+            Add your business name, contact details and logo once. They go on every PDF.
+          </Text>
+        </Pressable>
+      )}
+      {tab === 'INV' && !unlimited && (
+        <Text style={[styles.quota, { color: c.muted }]}>
+          {Math.min(sentThisMonth, FREE_PER_MONTH)} of {FREE_PER_MONTH} free invoices sent this month. Estimates are always free.
+        </Text>
+      )}
+    </View>
+  );
+
+  const empty = (
+    <Text style={[styles.empty, { color: c.muted }]}>
+      {!ready
+        ? ''
+        : tab === 'INV'
+          ? 'No invoices yet. Tap New invoice to write your first one.'
+          : tab === 'EST'
+            ? 'No estimates yet. An estimate turns into an invoice with one tap when the job is done.'
+            : 'No clients yet. Clients you add are kept for every new document.'}
+    </Text>
+  );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      {tab === 'CLIENTS' ? (
+        <FlatList
+          contentInsetAdjustmentBehavior="automatic"
+          data={people}
+          keyExtractor={p => String(p.id)}
+          ListHeaderComponent={header}
+          ListEmptyComponent={empty}
+          contentContainerStyle={{ paddingBottom: 110 + insets.bottom }}
+          renderItem={({ item: p }) => {
+            const sub = [p.email, p.phone].filter(s => s.trim()).join('  ·  ');
+            return (
+              <Row onPress={() => router.push({ pathname: '/client/[id]', params: { id: String(p.id) } })}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.main, { color: c.text }]} numberOfLines={1}>
+                    {p.name.trim() || '(no name)'}
+                  </Text>
+                  {!!sub && (
+                    <Text style={[styles.sub, { color: c.muted }]} numberOfLines={1}>
+                      {sub}
+                    </Text>
+                  )}
+                </View>
+              </Row>
+            );
+          }}
+        />
+      ) : (
+        <FlatList
+          contentInsetAdjustmentBehavior="automatic"
+          data={rows}
+          keyExtractor={r => String(r.doc.id)}
+          ListHeaderComponent={header}
+          ListEmptyComponent={empty}
+          contentContainerStyle={{ paddingBottom: 110 + insets.bottom }}
+          renderItem={({ item: r }) => {
+            const late = overdue(r.doc, today);
+            const state = late ? 'Overdue' : statusWord(r.doc);
+            return (
+              <Row
+                onPress={() => openDoc(r.doc.id)}
+                label={`${r.who || 'No client'}, ${r.doc.number}, ${format(r.total, r.doc.currency)}, ${state}`}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.main, { color: c.text }]} numberOfLines={1}>
+                    {r.who || 'No client'}
+                  </Text>
+                  <Text style={[styles.sub, { color: c.muted }]} numberOfLines={1}>
+                    {r.doc.number} · {showDay(r.doc.issueDay)}
+                  </Text>
+                </View>
+                <View style={styles.right}>
+                  <Text style={[styles.amount, { color: c.text }]} numberOfLines={1}>
+                    {format(r.total, r.doc.currency)}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.state,
+                      { color: late ? c.toss : r.doc.status === 'PAID' ? c.keep : c.muted },
+                    ]}>
+                    {state}
+                  </Text>
+                </View>
+              </Row>
+            );
+          }}
+        />
+      )}
+      <View style={[styles.bar, { paddingBottom: 12 + insets.bottom, backgroundColor: c.bg }]}>
+        <Button
+          label={tab === 'INV' ? 'New invoice' : tab === 'EST' ? 'New estimate' : 'New client'}
+          disabled={!ready || loadFailed}
+          onPress={create}
+        />
+      </View>
+    </View>
+  );
+}
+
+function Row({ children, onPress, label }: { children: ReactNode; onPress: () => void; label?: string }) {
+  const c = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.photoBg : c.card, borderColor: c.line }]}>
+      {children}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, gap: 12 },
+  segments: { flexDirection: 'row', borderRadius: 10, padding: 3 },
+  segment: { flex: 1, borderRadius: 8, paddingVertical: 7, alignItems: 'center' },
+  segText: { fontSize: 15, lineHeight: 20 },
+  banner: { borderRadius: 12, padding: 14 },
+  bannerText: { fontSize: 15, lineHeight: 21 },
+  quota: { fontSize: 13, lineHeight: 18 },
+  empty: { fontSize: 16, lineHeight: 22, textAlign: 'center', paddingHorizontal: 32, paddingTop: 48 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  main: { fontSize: 17, lineHeight: 22, fontWeight: '600' },
+  sub: { fontSize: 14, lineHeight: 19, marginTop: 2, fontVariant: ['tabular-nums'] },
+  right: { alignItems: 'flex-end', maxWidth: '50%' },
+  amount: { fontSize: 17, lineHeight: 22, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  state: { fontSize: 13, lineHeight: 18, marginTop: 2 },
+  bar: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 10 },
+});

@@ -291,3 +291,22 @@ describe('names and text that could break the PDF or spreadsheet', () => {
     expect(out).toContain(`"'=cmd|calc"`);
   });
 });
+
+describe('review round 1', () => {
+  it('re-sending last month\u2019s invoice is free and takes no slot this month', () => {
+    const oct = new Date(2026, 9, 20);
+    const nov = new Date(2026, 10, 2);
+    let sent = sends.countSend([], oct, 'INV-0001');
+    for (const n of ['INV-0002', 'INV-0003', 'INV-0004']) sent = sends.countSend(sent, nov, n);
+    expect(sends.canSend(sent, false, nov, 'INV-0001')).toBe(true);
+    expect(sends.countSend(sent, nov, 'INV-0001')).toHaveLength(4);
+    expect(sends.canSend(sent, false, nov, 'INV-0005')).toBe(false);
+  });
+
+  it('yen and dinar amounts show what is stored', () => {
+    expect(m.format(50, 'JPY', 'en-US')).toBe('¥0.50');
+    expect(m.format(100, 'JPY', 'en-US')).toBe('¥1');
+    expect(m.format(124, 'KWD', 'en-US')).toMatch(/1\.24$/);
+    expect(m.format(1234, 'USD', 'en-US')).toBe('$12.34');
+  });
+});

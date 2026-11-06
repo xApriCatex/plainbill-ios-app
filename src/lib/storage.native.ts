@@ -37,16 +37,29 @@ export async function writeText(name: string, text: string): Promise<void> {
   if (old.exists) old.delete();
 }
 
-export async function readSecret(key: string): Promise<string | null> {
-  try {
-    return await SecureStore.getItemAsync(key);
-  } catch {
-    return null;
+const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/** The keychain value, null when there is none, or undefined when the keychain could not be read (after retries). */
+export async function readSecret(key: string): Promise<string | null | undefined> {
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await SecureStore.getItemAsync(key);
+    } catch {
+      await pause(150 * (i + 1));
+    }
   }
+  return undefined;
 }
 
-export async function writeSecret(key: string, value: string): Promise<void> {
-  try {
-    await SecureStore.setItemAsync(key, value);
-  } catch {}
+/** True once the keychain has it. */
+export async function writeSecret(key: string, value: string): Promise<boolean> {
+  for (let i = 0; i < 3; i++) {
+    try {
+      await SecureStore.setItemAsync(key, value);
+      return true;
+    } catch {
+      await pause(150 * (i + 1));
+    }
+  }
+  return false;
 }

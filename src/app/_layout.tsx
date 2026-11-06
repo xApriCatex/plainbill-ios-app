@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { title } from '@/lib/model';
-import { getState, init, useStore } from '@/lib/store';
+import { init, useStore } from '@/lib/store';
 import { startUnlock } from '@/lib/unlock';
 import { ClientDelete, DocMenu, HomeButtons } from '@/ui/HeaderButtons';
 import { useColors } from '@/ui/theme';
@@ -18,6 +18,9 @@ export default function Layout() {
   const scheme = useColorScheme();
   const c = useColors();
   const ready = useStore(s => s.ready);
+  // Subscribed so the header buttons appear and disappear with the records (a restore or a delete).
+  const docs = useStore(s => s.data.docs);
+  const clients = useStore(s => s.data.clients);
 
   useEffect(() => {
     init().catch(() => {});
@@ -40,7 +43,7 @@ export default function Layout() {
           name="doc/[id]"
           options={({ route }) => {
             const id = idOf(route.params);
-            const d = getState().data.docs.find(x => x.id === id);
+            const d = docs.find(x => x.id === id);
             // No document, no button: a header button returning null still draws an empty glass circle on iOS 26.
             return { title: d ? `${title(d.kind)} ${d.number}` : '', headerRight: d ? () => <DocMenu id={id} /> : undefined };
           }}
@@ -49,7 +52,7 @@ export default function Layout() {
           name="client/[id]"
           options={({ route }) => {
             const id = idOf(route.params);
-            const known = getState().data.clients.some(x => x.id === id);
+            const known = clients.some(x => x.id === id);
             return { title: 'Client', headerRight: known ? () => <ClientDelete id={id} /> : undefined };
           }}
         />

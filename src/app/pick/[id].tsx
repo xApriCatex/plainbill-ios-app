@@ -36,11 +36,11 @@ export default function Pick() {
       onPress={onPress}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.photoBg : c.card, borderColor: c.line }]}>
       <View style={{ flex: 1 }}>
-        <Text style={[styles.main, { color: strong ? c.primary : c.text, fontWeight: strong ? '600' : '500' }]} numberOfLines={1}>
+        <Text style={[styles.main, { color: strong ? c.primary : c.text, fontWeight: strong ? '600' : '500' }]} numberOfLines={one}>
           {text}
         </Text>
         {!!sub && (
-          <Text style={[styles.sub, { color: c.muted }]} numberOfLines={1}>
+          <Text style={[styles.sub, { color: c.muted }]} numberOfLines={one}>
             {sub}
           </Text>
         )}

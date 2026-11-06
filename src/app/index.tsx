@@ -130,11 +130,11 @@ export default function Home() {
             return (
               <Row onPress={() => router.push({ pathname: '/client/[id]', params: { id: String(p.id) } })}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.main, { color: c.text }]} numberOfLines={1}>
+                  <Text style={[styles.main, { color: c.text }]} numberOfLines={one}>
                     {p.name.trim() || '(no name)'}
                   </Text>
                   {!!sub && (
-                    <Text style={[styles.sub, { color: c.muted }]} numberOfLines={1}>
+                    <Text style={[styles.sub, { color: c.muted }]} numberOfLines={one}>
                       {sub}
                     </Text>
                   )}
@@ -159,15 +159,15 @@ export default function Home() {
                 onPress={() => openDoc(r.doc.id)}
                 label={`${r.who || 'No client'}, ${r.doc.number}, ${format(r.total, r.doc.currency)}, ${state}`}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.main, { color: c.text }]} numberOfLines={1}>
+                  <Text style={[styles.main, { color: c.text }]} numberOfLines={one}>
                     {r.who || 'No client'}
                   </Text>
-                  <Text style={[styles.sub, { color: c.muted }]} numberOfLines={1}>
+                  <Text style={[styles.sub, { color: c.muted }]} numberOfLines={one}>
                     {r.doc.number} · {showDay(r.doc.issueDay)}
                   </Text>
                 </View>
-                <View style={styles.right}>
-                  <Text style={[styles.amount, { color: c.text }]} numberOfLines={1}>
+                <View style={[styles.right, big && styles.rightStacked]}>
+                  <Text style={[styles.amount, { color: c.text }]} numberOfLines={one}>
                     {format(r.total, r.doc.currency)}
                   </Text>
                   <Text
@@ -196,12 +196,13 @@ export default function Home() {
 
 function Row({ children, onPress, label }: { children: ReactNode; onPress: () => void; label?: string }) {
   const c = useColors();
+  const big = useBigText();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.photoBg : c.card, borderColor: c.line }]}>
+      style={({ pressed }) => [styles.row, big && styles.stacked, { backgroundColor: pressed ? c.photoBg : c.card, borderColor: c.line }]}>
       {children}
     </Pressable>
   );
@@ -230,6 +231,8 @@ const styles = StyleSheet.create({
   main: { fontSize: 17, lineHeight: 22, fontWeight: '600' },
   sub: { fontSize: 14, lineHeight: 19, marginTop: 2, fontVariant: ['tabular-nums'] },
   right: { alignItems: 'flex-end', maxWidth: '50%' },
+  stacked: { flexDirection: 'column', alignItems: 'stretch', gap: 4 },
+  rightStacked: { alignItems: 'flex-start', maxWidth: '100%' },
   amount: { fontSize: 17, lineHeight: 22, fontWeight: '600', fontVariant: ['tabular-nums'] },
   state: { fontSize: 13, lineHeight: 18, marginTop: 2 },
   bar: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 10 },

@@ -7,7 +7,7 @@ import { cacheText, logoBase64, logoDataUri } from './files';
 import { isoDay } from './model';
 import { fileName, pdfHtml, shareTitle } from './pdf';
 import { pdfFile, shareFile } from './share';
-import { canSend, countSend, flush, getState } from './store';
+import { canSend, countSend, flush, getState, reloadSentIfNeeded } from './store';
 
 export type Outcome = { result: 'sent' | 'closed' | 'limit' | 'failed'; message?: string };
 
@@ -24,14 +24,25 @@ const why = (e: unknown, fallback: string) => (e instanceof Error && e.message ?
 /** Ids of documents whose PDF has left the phone this session: those are never thrown away as empty. */
 export const sentThisSession = new Set<number>();
 
-export async function sendPdf(docId: number, unlimited: boolean): Promise<Outcome> {
+// One send at a time: a second tap (or another invoice) waits its turn, so two sends can never both pass the free limit.
+let queue: Promise<unknown> = Promise.resolve();
+
+export function sendPdf(docId: number, unlimited: boolean): Promise<Outcome> {
+  const run = queue.then(() => sendOne(docId, unlimited));
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+async function sendOne(docId: number, unlimited: boolean): Promise<Outcome> {
+  await reloadSentIfNeeded();
   const data = getState().data;
   const doc = data.docs.find(d => d.id === docId);
   if (!doc) return { result: 'failed', message: 'This document is gone.' };
   // Sending the same invoice again in the same month is free; a fourth new one waits for Unlimited or next month.
   if (doc.kind === 'INV' && !canSend(doc.number, unlimited)) return { result: 'limit' };
   try {
-    await flush();
+    // Never send a PDF whose invoice and number are not safely on the phone.
+    if (!(await flush())) return { result: 'failed', message: 'The phone could not save this invoice, so it was not sent. Free up some space and try again.' };
     const html = pdfHtml(data, docId, await logoDataUri(data.business.logo), locale());
     const uri = await pdfFile(html, fileName(doc, data.business.name));
     const shared = await shareFile(uri, fileName(doc, data.business.name), shareTitle(doc, data.business.name));
@@ -46,7 +57,7 @@ export async function sendPdf(docId: number, unlimited: boolean): Promise<Outcom
 
 export async function sendBackup(): Promise<Outcome> {
   try {
-    await flush();
+    if (!(await flush())) return { result: 'failed', message: 'The phone could not save your latest changes, so no backup was made. Free up some space and try again.' };
     const data = getState().data;
     const name = `Plainbill backup ${isoDay(getState().today)}.json`;
     const uri = cacheText(name, exportBackup(data, await logoBase64(data.business.logo)));

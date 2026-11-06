@@ -16,10 +16,11 @@ export async function writeText(name: string, text: string): Promise<void> {
   ls()?.setItem(`file:${name}`, text);
 }
 
-export async function readSecret(key: string): Promise<string | null> {
+export async function readSecret(key: string): Promise<string | null | undefined> {
   return ls()?.getItem(`secret:${key}`) ?? null;
 }
 
-export async function writeSecret(key: string, value: string): Promise<void> {
+export async function writeSecret(key: string, value: string): Promise<boolean> {
   ls()?.setItem(`secret:${key}`, value);
+  return true;
 }

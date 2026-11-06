@@ -135,7 +135,8 @@ export async function init() {
   } catch {
     set({ loadFailed: true });
   }
-  if (raw) {
+  // An empty file is not a fresh start: it fails to parse and locks saving like any damaged file.
+  if (raw !== null) {
     try {
       const d = JSON.parse(raw);
       if (!d || typeof d !== 'object' || !d.business || !Array.isArray(d.docs)) throw new Error('shape');
@@ -151,7 +152,7 @@ export async function init() {
       set({ loadFailed: true });
     }
   }
-  set({ sent: sends.parseSent(await readSecret(SENT_KEY)) });
+  await readSent();
   AppState.addEventListener('change', s => {
     if (s !== 'active') void saveNow();
     else {
@@ -226,12 +227,12 @@ export function editBusiness(change: Partial<Omit<Data['business'], 'logo' | 'la
   commit({ ...state.data, business: { ...state.data.business, ...change } });
 }
 
-/** Saves the new logo first, then swaps it in, then removes the old file. */
-export function setLogo(base64: string | null, ext = 'png') {
+/** Saves the new logo file, swaps it in and saves; the old file is removed only once that save is on the phone. */
+export async function setLogo(base64: string | null, ext = 'png'): Promise<void> {
   const old = state.data.business.logo;
   const name = base64 ? saveLogo(base64, ext) : null;
   commit({ ...state.data, business: { ...state.data.business, logo: name } });
-  if (old && old !== name) deleteLogo(old);
+  if ((await flush()) && old && old !== name) deleteLogo(old);
 }
 
 // ---- free sends ----
@@ -243,7 +244,28 @@ export function canSend(number: string, unlocked: boolean): boolean {
 export function countSend(number: string) {
   const sent = sends.countSend(state.sent, new Date(), number);
   set({ sent });
-  void writeSecret(SENT_KEY, JSON.stringify(sent));
+  void writeSent();
+}
+
+// The whole list is written each time, so a write the keychain refused is repaired by the next one.
+let sentUnsaved = false;
+let sentUnread = false;
+async function writeSent() {
+  // Never overwrite a list we could not read: it would wipe the months already counted.
+  sentUnsaved = sentUnread || !(await writeSecret(SENT_KEY, JSON.stringify(state.sent)));
+}
+
+async function readSent() {
+  const raw = await readSecret(SENT_KEY);
+  sentUnread = raw === undefined;
+  // Sends counted while the keychain was unreadable are kept alongside what it holds.
+  if (!sentUnread) set({ sent: [...new Set([...sends.parseSent(raw ?? null), ...state.sent])] });
+}
+
+/** Before a send: a keychain that could not be read at start is asked again, and an unsaved count is written again. */
+export async function reloadSentIfNeeded() {
+  if (sentUnread) await readSent();
+  if (sentUnsaved) await writeSent();
 }
 
 // ---- restore ----

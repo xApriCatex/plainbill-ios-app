@@ -48,7 +48,7 @@ export default function BusinessScreen() {
         base64: true,
       });
       if (!out.base64) throw new Error('no picture data');
-      store.setLogo(out.base64, 'png');
+      await store.setLogo(out.base64, 'png');
       haptic.done();
     } catch (e) {
       haptic.no();
@@ -139,7 +139,7 @@ export default function BusinessScreen() {
         )}
         <View style={styles.pair}>
           <Button label={logo ? 'Change logo' : 'Add logo'} kind="secondary" busy={busy === 'logo'} onPress={pickLogo} style={{ flex: 1 }} />
-          {logo && <Button label="Remove logo" kind="plain" onPress={() => store.setLogo(null)} style={{ flex: 1 }} />}
+          {logo && <Button label="Remove logo" kind="plain" onPress={() => void store.setLogo(null)} style={{ flex: 1 }} />}
         </View>
       </View>
 

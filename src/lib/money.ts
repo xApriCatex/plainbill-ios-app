@@ -113,7 +113,13 @@ export function editText(plain: string, mark = decimalMark()): string {
 export function format(cents: number | bigint, currency: string, locale?: string): string {
   const c = BigInt(cents);
   try {
-    const f = new Intl.NumberFormat(locale, { style: 'currency', currency });
+    let f = new Intl.NumberFormat(locale, { style: 'currency', currency });
+    // Amounts are kept to the cent. A currency with other places (yen 0, dinar 3) shows exactly two whenever the
+    // value has cents, so ¥0.50 + ¥0.50 never reads as ¥1 + ¥1 = ¥1, and 1.24 dinar never reads as 1.240.
+    const places = f.resolvedOptions().maximumFractionDigits ?? 2;
+    if (places > 2 || (places < 2 && c % 100n !== 0n)) {
+      f = new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
     const big = c > 2n ** 50n || c < -(2n ** 50n);
     // Intl reads a decimal string exactly; a Number is exact below 2^50 cents.
     return f.format((big ? plainCents(c) : Number(c) / 100) as unknown as number);

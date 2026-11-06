@@ -139,11 +139,11 @@ export default function DocScreen() {
           style={({ pressed }) => [styles.card, { backgroundColor: pressed ? c.photoBg : c.card, borderColor: c.line }]}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.small, { color: c.muted }]}>{inv ? 'Bill to' : 'Prepared for'}</Text>
-            <Text style={[styles.main, { color: who?.name.trim() ? c.text : c.muted }]} numberOfLines={1}>
+            <Text style={[styles.main, { color: who?.name.trim() ? c.text : c.muted }]} numberOfLines={one}>
               {who?.name.trim() || (who ? '(no name)' : 'Choose a client')}
             </Text>
             {!!who && !!(who.email.trim() || who.phone.trim()) && (
-              <Text style={[styles.small, { color: c.muted }]} numberOfLines={1}>
+              <Text style={[styles.small, { color: c.muted }]} numberOfLines={one}>
                 {[who.email, who.phone].filter(s => s.trim()).join('  ·  ')}
               </Text>
             )}
@@ -369,7 +369,7 @@ function LineRow({
               accessibilityLabel={`Use ${o.description}, ${format(o.unitCents, currency)}`}
               onPress={() => onPick(o.description, o.unitCents)}
               style={({ pressed }) => [styles.offer, { backgroundColor: pressed ? c.photoBg : 'transparent' }]}>
-              <Text style={[styles.body, { color: c.text, flex: 1 }]} numberOfLines={1}>
+              <Text style={[styles.body, { color: c.text, flex: 1 }]} numberOfLines={one}>
                 {o.description}
               </Text>
               <Text style={[styles.body, { color: c.muted }]}>{format(o.unitCents, currency)}</Text>
@@ -390,6 +390,7 @@ function LineRow({
         <NumberField
           label="Price"
           style={{ flex: 3 }}
+          keyboardType="numbers-and-punctuation"
           value={item.unitCents}
           show={showMoney}
           parse={readMoney}

@@ -51,8 +51,10 @@ const NO_STORE = "Couldn't reach the App Store. Check your connection and try ag
 async function owns(): Promise<boolean | null> {
   if (!iap) return null;
   try {
-    const owned = await iap.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true });
-    return owned.some(p => p.productId === SKU);
+    const owned = (await iap.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true })).filter(p => p.productId === SKU);
+    // A purchase whose finish failed earlier is finished here; finishing one twice is harmless.
+    for (const p of owned) void iap.finishTransaction({ purchase: p, isConsumable: false }).catch(() => undefined);
+    return owned.length > 0;
   } catch {
     return null;
   }

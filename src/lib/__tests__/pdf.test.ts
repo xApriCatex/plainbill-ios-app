@@ -1,3 +1,4 @@
+/// <reference types="node" />
 // The PDF page built from the store demo data (the Android app's demo backup). With PB_PDF_OUT set, the HTML is also
 // written there, for the store screenshot of the PDF (tools/pb-storeshots.js).
 import fs from 'fs';

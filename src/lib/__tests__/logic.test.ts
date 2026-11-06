@@ -274,10 +274,10 @@ describe('free sends', () => {
     expect(sends.refillDate(nov)).toEqual(new Date(2026, 11, 1));
   });
 
-  it('forgets old months but never this one', () => {
+  it('remembers every counted month', () => {
     let s: string[] = [];
     for (let i = 0; i < 30; i++) s = sends.countSend(s, new Date(2024, i, 5), `INV-${i}`);
-    expect(new Set(s.map(k => k.slice(0, 7))).size).toBeLessThanOrEqual(13);
+    expect(new Set(s.map(k => k.slice(0, 7))).size).toBe(30);
     expect(s.at(-1)).toBe('2026-06:INV-29');
     expect(sends.parseSent('garbage')).toEqual([]);
     expect(sends.parseSent('["2026-11:INV-0001", 5, "x"]')).toEqual(['2026-11:INV-0001']);

@@ -197,7 +197,7 @@ export default function BusinessScreen() {
       {!unlimited && <Button label="Get Unlimited" onPress={() => router.push('/unlock')} />}
       <Button label="Restore purchase" kind="plain" busy={busy === 'purchase'} disabled={buying} onPress={restoreBought} />
 
-      <Text style={[styles.small, { color: c.muted }]}>Saved as you type. Nothing leaves your phone unless you send a PDF.</Text>
+      <Text style={[styles.small, { color: c.muted }]}>Saved as you type. Nothing leaves your phone unless you choose to share it.</Text>
       <View style={styles.links}>
         <Button label="Privacy policy" kind="plain" onPress={() => WebBrowser.openBrowserAsync(PRIVACY)} />
         <Button label="Help" kind="plain" onPress={() => WebBrowser.openBrowserAsync(SITE)} />

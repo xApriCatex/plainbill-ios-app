@@ -96,12 +96,14 @@ describe('free sends across month and year turns', () => {
     expect(sends.canSend(sent, true, dec, 'INV-0099')).toBe(true);
   });
 
-  it('keeps about a year of history, not for ever', () => {
+  it('re-sending an invoice from years ago is still free', () => {
     let sent: string[] = [];
-    for (let i = 0; i < 40; i++) sent = sends.countSend(sent, new Date(2024, i, 15), `INV-${i}`);
-    const months = new Set(sent.map(k => k.slice(0, 7)));
-    expect(months.size).toBeLessThanOrEqual(13);
-    expect(months.has(sends.monthOf(new Date(2024, 39, 15)))).toBe(true);
+    for (let i = 0; i < 40; i++)
+      for (let j = 0; j < 3; j++) sent = sends.countSend(sent, new Date(2024, i, 15), `INV-${i}-${j}`);
+    const later = new Date(2024, 39, 20);
+    expect(sends.left(sent, later)).toBe(0);
+    expect(sends.canSend(sent, false, later, 'INV-0-1')).toBe(true);
+    expect(sends.countSend(sent, later, 'INV-0-1')).toHaveLength(sent.length);
   });
 
   it('a damaged record counts as nothing sent, never a crash', () => {

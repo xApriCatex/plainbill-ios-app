@@ -2,7 +2,6 @@
 // A send is counted only when the share sheet reports the PDF actually went somewhere.
 
 export const FREE_PER_MONTH = 3;
-const KEEP_MONTHS = 13;
 
 /** "2026-11" in the phone's own calendar. */
 export function monthOf(now: Date): string {
@@ -16,7 +15,8 @@ export function sentIn(sent: Sent, month: string): number {
   return sent.filter(k => k.startsWith(`${month}:`)).length;
 }
 
-/** True when this invoice number was already counted in any month we still remember: sending it again is free. */
+/** True when this invoice number was ever counted: sending it again is free. Nothing is pruned: only free sends are
+ *  counted (3 a month at most), so the list stays tiny. */
 export function counted(sent: Sent, number: string): boolean {
   return sent.some(k => k.slice(8) === number);
 }
@@ -33,8 +33,7 @@ export function left(sent: Sent, now: Date): number {
 export function countSend(sent: Sent, now: Date, number: string): string[] {
   const m = monthOf(now);
   if (counted(sent, number)) return [...sent];
-  const keep = new Set([...new Set(sent.map(k => k.slice(0, 7)))].sort().slice(-(KEEP_MONTHS - 1)));
-  return [...sent.filter(k => keep.has(k.slice(0, 7)) || k.startsWith(`${m}:`)), `${m}:${number}`];
+  return [...sent, `${m}:${number}`];
 }
 
 /** The first day of next month. */

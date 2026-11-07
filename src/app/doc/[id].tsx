@@ -17,6 +17,7 @@ import { Button } from '@/ui/Button';
 import { DateField } from '@/ui/DateField';
 import { Field, NumberField } from '@/ui/Field';
 import { Icon } from '@/ui/Icon';
+import { SaveNote } from '@/ui/SaveNote';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
 

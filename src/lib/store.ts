@@ -7,6 +7,7 @@ import { readBackup, restored, type Contents } from './backup';
 import { DAMAGED_COPY, repairData } from './repair';
 import { deleteLogo, saveLogo } from './files';
 import { dayOf, emptyBusiness, type Data, type Kind } from './model';
+import { canBillIn } from './money';
 import * as ops from './ops';
 import * as sends from './sends';
 import { readSecret, readText, writeSecret, writeText } from './storage';
@@ -36,7 +37,8 @@ const SENT_KEY = 'sent';
 function localCurrency(): string {
   try {
     const c = getLocales()[0]?.currencyCode;
-    return c && /^[A-Z]{3}$/.test(c) ? c : 'USD';
+    // A currency with more than two decimals cannot be kept to the cent, so it is not the starting choice.
+    return c && canBillIn(c) ? c : 'USD';
   } catch {
     return 'USD';
   }

@@ -41,9 +41,20 @@ export type Doc = {
   snapAddress: string;
 };
 
-export type Item = { id: number; docId: number; position: number; description: string; qtyMilli: number; unitCents: number };
+export type Item = {
+  id: number;
+  docId: number;
+  position: number;
+  description: string;
+  qtyMilli: number;
+  unitCents: number;
+  /** Set when a damaged file lost this line's price or quantity: shown as "check this line", never sent as is. */
+  review?: true;
+};
 
-export type Data = { business: Business; clients: Client[]; docs: Doc[]; items: Item[] };
+/** lastId: the highest id ever handed out, so an id is never given to a second record after a delete. Kept in the
+ *  phone's own file only (not in backups); older files without it start from their highest id. */
+export type Data = { business: Business; clients: Client[]; docs: Doc[]; items: Item[]; lastId?: number };
 
 export const PREFIX: Record<Kind, string> = { INV: 'INV-', EST: 'EST-' };
 export const MAX_NO = 999_999_999;

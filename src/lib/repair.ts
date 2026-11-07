@@ -1,6 +1,8 @@
 // Reading the phone's own data file record by record (APP-CHECKLIST rule 41). One damaged invoice, line or client
 // is repaired with safe values or, when it cannot be, left out; everything else opens as normal and the home screen
 // says how many were touched. The untouched original is kept beside the data file first (see store.init).
+// The app always writes every field, so a field that is missing is damage too: it is filled with a safe value AND
+// counted, never filled quietly. A line that lost its price or quantity is marked for review instead of reading 0.
 import { MAX_BP, MAX_CENTS, MAX_MILLI } from './money';
 import { emptyBusiness, MAX_DAY, MAX_NO, MIN_DAY, type Business, type Client, type Data, type Doc, type Item } from './model';
 
@@ -20,18 +22,18 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
   const mark = () => (touched = true);
   const text = (o: Obj, k: string, d = ''): string => {
     if (typeof o[k] === 'string') return o[k] as string;
-    if (o[k] !== undefined) mark();
+    mark();
     return d;
   };
   const whole = (o: Obj, k: string, d: number, ok: (n: number) => boolean): number => {
     const v = o[k];
     if (isInt(v) && ok(v)) return v;
-    if (v !== undefined) mark();
+    mark();
     return d;
   };
   const wholeOrNull = (o: Obj, k: string, ok: (n: number) => boolean): number | null => {
     const v = o[k];
-    if (v === null || v === undefined) return null;
+    if (v === null) return null;
     if (isInt(v) && ok(v)) return v;
     mark();
     return null;
@@ -60,7 +62,7 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
     lastEstimateNo: whole(bj, 'lastEstimateNo', 0, inNo),
     logo: typeof bj.logo === 'string' ? bj.logo : null,
   };
-  if (bj.logo != null && typeof bj.logo !== 'string') mark();
+  if (bj.logo !== null && typeof bj.logo !== 'string') mark();
   done();
 
   const ids = new Set<number>();
@@ -86,7 +88,6 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
       continue;
     }
     const status = STATUSES.includes(d.status as Doc['status']) ? (d.status as Doc['status']) : (mark(), 'DRAFT');
-    if (d.issueDay === undefined) mark();
     const issueDay = whole(d, 'issueDay', today, inDay);
     let dueDay = wholeOrNull(d, 'dueDay', inDay);
     if (dueDay != null && dueDay < issueDay) {
@@ -131,6 +132,8 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
       fixed++;
       continue;
     }
+    const priceOk = isInt(i.unitCents) && Math.abs(i.unitCents) <= MAX_CENTS;
+    const qtyOk = isInt(i.qtyMilli) && i.qtyMilli >= 0 && i.qtyMilli <= MAX_MILLI;
     items.push({
       id: i.id,
       docId: i.docId,
@@ -138,12 +141,22 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
       description: text(i, 'description'),
       qtyMilli: whole(i, 'qtyMilli', 1000, n => n >= 0 && n <= MAX_MILLI),
       unitCents: whole(i, 'unitCents', 0, n => Math.abs(n) <= MAX_CENTS),
+      // A lost amount is never shown as a real 0: the line asks to be checked, and the invoice cannot go out until it is.
+      ...(priceOk && qtyOk && i.review !== true ? {} : { review: true as const }),
     });
     done();
   }
-  if (raw.clients !== undefined && !Array.isArray(raw.clients)) fixed++;
-  if (raw.items !== undefined && !Array.isArray(raw.items)) fixed++;
-  return { data: { business, clients, docs, items }, fixed };
+  // Without the lists the documents would open empty or clientless: that is damage, not a fresh start.
+  if (!Array.isArray(raw.clients)) fixed++;
+  if (!Array.isArray(raw.items)) fixed++;
+  // Ids keep counting from the highest ever used, so a deleted record's id is never handed out again.
+  let lastId = 0;
+  if (raw.lastId !== undefined) {
+    if (isInt(raw.lastId) && raw.lastId >= 0) lastId = raw.lastId;
+    else fixed++;
+  }
+  for (const r of [...clients, ...docs, ...items]) lastId = Math.max(lastId, r.id);
+  return { data: { business, clients, docs, items, lastId }, fixed };
 }
 
 export const DAMAGED_COPY = 'plainbill.damaged.json';

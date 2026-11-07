@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { oncePerBurst } from '@/lib/burst';
-import { decimalMark, editText, format, lineTotal, parseBp, parseCents, parseMilli, plainBp, plainCents, plainMilli } from '@/lib/money';
+import { decimalMark, decimalsNote, editText, format, lineTotal, parseBp, parseCents, parseMilli, plainBp, plainCents, plainMilli } from '@/lib/money';
 import { docTotals, itemsOf, overdue, shownClient, statusWord, type Item } from '@/lib/model';
 import { suggestions } from '@/lib/ops';
 import { sendPdf, sentThisSession } from '@/lib/send';
@@ -181,6 +181,7 @@ export default function DocScreen() {
         </View>
 
         <Text style={[styles.section, { color: c.text }]}>Lines</Text>
+        {!!decimalsNote(doc.currency) && <Text style={[styles.small, { color: c.muted }]}>{decimalsNote(doc.currency)}</Text>}
         {lines.map((it, i) => (
           <LineRow
             key={it.id}
@@ -406,6 +407,11 @@ function LineRow({
           </Text>
         </View>
       </View>
+      {item.review && (
+        <Text style={[styles.small, { color: c.toss }]}>
+          Check this line: a damaged file lost its price or quantity. Type them in again; it cannot be sent until then.
+        </Text>
+      )}
     </View>
   );
 }

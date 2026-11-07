@@ -154,7 +154,31 @@ export function totals(lines: { qtyMilli: number; unitCents: number }[], discoun
   return { subtotal, discount, tax, total: net + tax };
 }
 
-/** The currencies the phone knows, for the picker; the person's own first. */
+// ISO 4217 currencies with more than two decimal places. Amounts are kept to the cent, which cannot hold their third
+// (or fourth) place, so they are not offered for new work. The list backs up the phone's own answer.
+const OVER_TWO = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND', 'CLF', 'UYW'];
+
+/** Decimal places the currency uses (ISO 4217 minor unit), as the phone reports it, never below the known list. */
+export function minorUnits(code: string): number {
+  let places = 2;
+  try {
+    places = new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {}
+  return OVER_TWO.includes(code) ? Math.max(places, 3) : places;
+}
+
+/** A currency Plainbill can bill in exactly: a real one with two decimal places or fewer. */
+export function canBillIn(code: string): boolean {
+  return isCurrency(code) && minorUnits(code) <= 2;
+}
+
+/** Shown on a document kept in a currency with more decimals than Plainbill holds (from before, or a backup). */
+export function decimalsNote(code: string): string | null {
+  const n = minorUnits(code);
+  return n > 2 ? `${code} uses ${n} decimal places; Plainbill keeps and shows amounts to 2.` : null;
+}
+
+/** A real currency code the phone knows. */
 export function isCurrency(code: string): boolean {
   if (!/^[A-Z]{3}$/.test(code)) return false;
   // Intl formats any three letters ("UDS" too), so check the real list where the engine has one.

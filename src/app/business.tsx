@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { logoSrc, readPicked } from '@/lib/files';
-import { decimalMark, editText, isCurrency, parseBp, plainBp } from '@/lib/money';
+import { canBillIn, decimalMark, editText, isCurrency, minorUnits, parseBp, plainBp } from '@/lib/money';
 import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import { sendBackup, sendCsv } from '@/lib/send';
 import * as store from '@/lib/store';
@@ -35,7 +35,14 @@ export default function BusinessScreen() {
 
   const edit = (change: Parameters<typeof store.editBusiness>[0]) => store.editBusiness(change);
   const logo = logoSrc(b.logo);
-  const currencyOk = isCurrency(currency.trim().toUpperCase());
+  const code = currency.trim().toUpperCase();
+  const currencyOk = canBillIn(code);
+  // Amounts are kept to the cent, so a currency with three decimals (KWD, BHD, OMR...) is not offered.
+  const currencyError = currencyOk
+    ? null
+    : isCurrency(code)
+      ? `Plainbill keeps amounts to the cent, so it cannot bill in ${code} (${minorUnits(code)} decimal places).`
+      : 'A three-letter code, like USD';
 
   const pickLogo = async () => {
     setBusy('logo');
@@ -159,14 +166,14 @@ export default function BusinessScreen() {
           style={{ flex: 1 }}
           value={currency}
           autoCapitalize="characters"
-          error={currencyOk ? null : 'A three-letter code, like USD'}
+          error={currencyError}
           onChange={t => {
             setCurrency(t);
-            const code = t.trim().toUpperCase();
-            if (isCurrency(code)) edit({ currency: code });
+            const typed = t.trim().toUpperCase();
+            if (canBillIn(typed)) edit({ currency: typed });
           }}
           onBlur={() => {
-            if (currencyOk) setCurrency(currency.trim().toUpperCase());
+            if (currencyOk) setCurrency(code);
           }}
         />
         <NumberField

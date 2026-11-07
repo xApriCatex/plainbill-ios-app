@@ -64,9 +64,10 @@ async function owns(): Promise<boolean | null> {
   }
 }
 
-// Bumped by every paid-access change and every new check (purchase, restore, refresh, the cached answer), so an
-// answer from a check that started earlier is dropped: a late "not owned" never undoes a newer "owned"
-// (APP-CHECKLIST rule 41b).
+// Bumped by every paid-access change and every new check (purchase, restore, refresh). An "owned" answer from any
+// check always counts: StoreKit saying the account owns it is never wrong in that direction. A "not owned" answer
+// (how a refund or revoked family share shows) counts only if nothing changed since that check started, so a late
+// or overlapping "not owned" never undoes a newer "owned" (APP-CHECKLIST rule 41b).
 let changes = 0;
 
 export async function refresh() {
@@ -76,9 +77,9 @@ export async function refresh() {
     return;
   }
   const yes = await owns();
+  if (yes) return grant();
   if (seen !== changes) return;
-  if (yes) grant();
-  else if (yes === false && state.status === 'owned') {
+  if (yes === false && state.status === 'owned') {
     // A refund or revoked family share removes it from the list: only then do we lock again.
     changes++;
     set({ status: 'free' });
@@ -193,12 +194,12 @@ async function doRestore(): Promise<RestoreResult> {
       synced = false;
     }
     const yes = await owns();
-    // A newer change (a purchase, a refund seen by a later check) came in meanwhile: report it, change nothing.
-    if (seen !== changes) return isUnlimited() ? 'restored' : yes === false && synced ? 'none' : 'failed';
     if (yes) {
       grant();
       return 'restored';
     }
+    // A newer change came in meanwhile (a purchase, say): report what is true now.
+    if (seen !== changes && isUnlimited()) return 'restored';
     // Only say "none found" when Apple actually answered.
     return yes === false && synced ? 'none' : 'failed';
   } finally {

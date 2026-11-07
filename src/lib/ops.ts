@@ -14,10 +14,12 @@ import {
   type Status,
 } from './model';
 
-function nextId(rows: readonly { id: number }[]): number {
-  let top = 0;
-  for (const r of rows) if (r.id > top) top = r.id;
-  return top + 1;
+/** The highest id ever handed out, in any list. Ids only count up, so a deleted record's id is never reused: a late
+ *  answer about an old record (a send finishing, say) can never land on a new one. */
+function topId(data: Data): number {
+  let top = data.lastId ?? 0;
+  for (const rows of [data.docs, data.items, data.clients]) for (const r of rows) if (r.id > top) top = r.id;
+  return top;
 }
 
 /** Hands out the next number for [kind] and moves the business counter on. */
@@ -28,15 +30,15 @@ function claim(data: Data, kind: Kind): { number: string; data: Data } {
   return { number: label(PREFIX[kind], n), data: { ...data, business } };
 }
 
-function copyItems(items: readonly Item[], fromDoc: number, toDoc: number): Item[] {
-  let id = nextId(items);
+function copyItems(items: readonly Item[], fromDoc: number, toDoc: number, firstId: number): Item[] {
+  let id = firstId;
   return items.filter(i => i.docId === fromDoc).map(i => ({ ...i, id: id++, docId: toDoc }));
 }
 
 export function newDoc(data: Data, kind: Kind, today: number, now = Date.now()): { data: Data; id: number } {
   const c = claim(data, kind);
   const b = c.data.business;
-  const id = nextId(data.docs);
+  const id = topId(data) + 1;
   const doc: Doc = {
     id,
     kind,
@@ -56,8 +58,8 @@ export function newDoc(data: Data, kind: Kind, today: number, now = Date.now()):
     snapPhone: '',
     snapAddress: '',
   };
-  const item: Item = { id: nextId(data.items), docId: id, position: 0, description: '', qtyMilli: 1000, unitCents: 0 };
-  return { id, data: { ...c.data, docs: [...data.docs, doc], items: [...data.items, item] } };
+  const item: Item = { id: id + 1, docId: id, position: 0, description: '', qtyMilli: 1000, unitCents: 0 };
+  return { id, data: { ...c.data, docs: [...data.docs, doc], items: [...data.items, item], lastId: id + 1 } };
 }
 
 /** Copies an estimate into a new draft invoice; the estimate stays and is marked turned into an invoice. */
@@ -65,7 +67,7 @@ export function convertToInvoice(data: Data, estimateId: number, today: number, 
   const est = data.docs.find(d => d.id === estimateId && d.kind === 'EST');
   if (!est || data.docs.some(d => d.fromEstimateId === est.id)) return null;
   const c = claim(data, 'INV');
-  const id = nextId(data.docs);
+  const id = topId(data) + 1;
   const notes = [est.notes, c.data.business.paymentNotes].filter(s => s.trim()).join('\n\n');
   const inv: Doc = {
     ...est,
@@ -82,14 +84,15 @@ export function convertToInvoice(data: Data, estimateId: number, today: number, 
   // Leaving draft keeps a copy of the client, exactly as setStatus does, so later edits to the client do not rewrite it.
   const kept = est.status === 'DRAFT' && est.clientId != null ? snap(data.clients.find(x => x.id === est.clientId)) : {};
   const docs = data.docs.map(d => (d.id === est.id ? { ...d, ...kept, status: 'CONVERTED' as Status, updatedAt: now } : d));
-  return { id, data: { ...c.data, docs: [...docs, inv], items: [...data.items, ...copyItems(data.items, est.id, id)] } };
+  const copied = copyItems(data.items, est.id, id, id + 1);
+  return { id, data: { ...c.data, docs: [...docs, inv], items: [...data.items, ...copied], lastId: id + copied.length } };
 }
 
 export function duplicate(data: Data, docId: number, today: number, now = Date.now()): { data: Data; id: number } | null {
   const src = data.docs.find(d => d.id === docId);
   if (!src) return null;
   const c = claim(data, src.kind);
-  const id = nextId(data.docs);
+  const id = topId(data) + 1;
   const copy: Doc = {
     ...src,
     id,
@@ -100,7 +103,8 @@ export function duplicate(data: Data, docId: number, today: number, now = Date.n
     fromEstimateId: null,
     updatedAt: now,
   };
-  return { id, data: { ...c.data, docs: [...data.docs, copy], items: [...data.items, ...copyItems(data.items, src.id, id)] } };
+  const copied = copyItems(data.items, src.id, id, id + 1);
+  return { id, data: { ...c.data, docs: [...data.docs, copy], items: [...data.items, ...copied], lastId: id + copied.length } };
 }
 
 export function editDoc(data: Data, docId: number, change: Partial<Omit<Doc, 'id'>>, now = Date.now()): Data {
@@ -189,15 +193,22 @@ export function dropIfEmpty(data: Data, docId: number): Data {
 export function addItem(data: Data, docId: number, fill?: Partial<Pick<Item, 'description' | 'unitCents' | 'qtyMilli'>>): { data: Data; id: number } {
   const mine = data.items.filter(i => i.docId === docId);
   const position = mine.reduce((m, i) => Math.max(m, i.position + 1), 0);
-  const id = nextId(data.items);
+  const id = topId(data) + 1;
   const item: Item = { id, docId, position, description: '', qtyMilli: 1000, unitCents: 0, ...fill };
-  return { id, data: touch({ ...data, items: [...data.items, item] }, docId) };
+  return { id, data: touch({ ...data, items: [...data.items, item], lastId: id }, docId) };
 }
 
 export function editItem(data: Data, itemId: number, change: Partial<Pick<Item, 'description' | 'qtyMilli' | 'unitCents'>>): Data {
   const it = data.items.find(i => i.id === itemId);
   if (!it) return data;
-  return touch({ ...data, items: data.items.map(i => (i.id === itemId ? { ...i, ...change } : i)) }, it.docId);
+  // Typing a price or quantity again settles a line a damaged file left for checking.
+  const settle = change.unitCents !== undefined || change.qtyMilli !== undefined;
+  const next = (i: Item): Item => {
+    const out = { ...i, ...change };
+    if (settle) delete out.review;
+    return out;
+  };
+  return touch({ ...data, items: data.items.map(i => (i.id === itemId ? next(i) : i)) }, it.docId);
 }
 
 export function removeItem(data: Data, itemId: number): Data {
@@ -240,9 +251,9 @@ export function suggestions(data: Data, typed: string, exceptItem?: number, limi
 // ---- clients ----
 
 export function newClient(data: Data, fill?: Partial<Omit<Client, 'id'>>): { data: Data; id: number } {
-  const id = nextId(data.clients);
+  const id = topId(data) + 1;
   const c: Client = { id, name: '', email: '', phone: '', address: '', ...fill };
-  return { id, data: { ...data, clients: [...data.clients, c] } };
+  return { id, data: { ...data, clients: [...data.clients, c], lastId: id } };
 }
 
 export function editClient(data: Data, clientId: number, change: Partial<Omit<Client, 'id'>>): Data {

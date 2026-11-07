@@ -38,6 +38,16 @@ async function sendOne(docId: number, unlimited: boolean): Promise<Outcome> {
   const data = getState().data;
   const doc = data.docs.find(d => d.id === docId);
   if (!doc) return { result: 'failed', message: 'This document is gone.' };
+  if (data.items.some(i => i.docId === docId && i.review)) {
+    return { result: 'failed', message: 'A line on this document lost its price or quantity in a damaged file. Check the marked lines, then send it.' };
+  }
+  // Who this send is about, kept to check against when the share sheet closes: the same record (ids are never
+  // reused) in the same book (no restore came between), so a late answer can only ever mark this document.
+  const era = getState().era;
+  const same = () => {
+    const now = getState().data.docs.find(d => d.id === docId);
+    return getState().era === era && now != null && now.kind === doc.kind && now.number === doc.number ? now : null;
+  };
   // Sending the same invoice again in the same month is free; a fourth new one waits for Unlimited or next month.
   if (doc.kind === 'INV' && !canSend(doc.number, unlimited)) return { result: 'limit' };
   try {
@@ -49,8 +59,8 @@ async function sendOne(docId: number, unlimited: boolean): Promise<Outcome> {
     if (!shared) return { result: 'closed' };
     sentThisSession.add(docId);
     // A draft that has gone to the client is sent (its client details are kept as they were), written at once so
-    // the app being closed straight after cannot leave it a draft.
-    if (getState().data.docs.find(d => d.id === docId)?.status === 'DRAFT') setStatus(docId, 'SENT');
+    // the app being closed straight after cannot leave it a draft. Only if it is still the same document.
+    if (same()?.status === 'DRAFT') setStatus(docId, 'SENT');
     // The free send is counted only once the send it pays for is on the phone; a failed save charges nothing
     // (APP-CHECKLIST rule 41d).
     if ((await flush()) && doc.kind === 'INV' && !unlimited) countSend(doc.number);
@@ -74,6 +84,8 @@ export async function sendBackup(): Promise<Outcome> {
 
 export async function sendCsv(): Promise<Outcome> {
   try {
+    // Like the PDF and the backup: never hand over a spreadsheet of changes the phone could not save.
+    if (!(await flush())) return { result: 'failed', message: 'The phone could not save your latest changes, so no spreadsheet was made. Free up some space and try again.' };
     const name = `Plainbill invoices ${isoDay(getState().today)}.csv`;
     const uri = cacheText(name, csv(getState().data));
     return { result: (await shareFile(uri, name, 'Plainbill invoices')) ? 'sent' : 'closed' };

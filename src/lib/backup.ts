@@ -244,8 +244,13 @@ function parse(o: Obj): Contents {
 
 /** Replaces everything with the backup. Numbers this phone already handed out are never issued again. */
 export function restored(current: Data, c: Contents, logoName: string | null): Data {
+  // Ids keep counting past everything this phone has handed out, so a send still finishing from before the restore
+  // can never match a restored record by id.
+  let lastId = current.lastId ?? 0;
+  for (const d of [current, c.data]) for (const rows of [d.docs, d.items, d.clients]) for (const r of rows) lastId = Math.max(lastId, r.id);
   return {
     ...c.data,
+    lastId,
     business: {
       ...c.data.business,
       logo: logoName,

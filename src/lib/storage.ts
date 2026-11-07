@@ -1,26 +1,36 @@
 // Browser preview only: localStorage stands in for the file and the keychain.
-function ls(): Storage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
+// Storage that cannot be reached is a failed read or write, never "no file yet" (APP-CHECKLIST rule 41a): the store
+// then keeps saving off instead of writing a fresh book over records it simply could not see.
+function ls(): Storage {
+  // Throws when the browser blocks storage (private mode, blocked site data); undefined outside a browser.
+  if (typeof localStorage === 'undefined') throw new Error('No storage in this browser.');
+  return localStorage;
 }
 
 export async function readText(name: string): Promise<string | null> {
-  return ls()?.getItem(`file:${name}`) ?? null;
+  return ls().getItem(`file:${name}`);
 }
 
 /** Throws when the write fails, like the phone version. */
 export async function writeText(name: string, text: string): Promise<void> {
-  ls()?.setItem(`file:${name}`, text);
+  ls().setItem(`file:${name}`, text);
 }
 
+/** The value, null when there is none, or undefined when storage could not be read (like the keychain version). */
 export async function readSecret(key: string): Promise<string | null | undefined> {
-  return ls()?.getItem(`secret:${key}`) ?? null;
+  try {
+    return ls().getItem(`secret:${key}`);
+  } catch {
+    return undefined;
+  }
 }
 
+/** True once it is stored. */
 export async function writeSecret(key: string, value: string): Promise<boolean> {
-  ls()?.setItem(`secret:${key}`, value);
-  return true;
+  try {
+    ls().setItem(`secret:${key}`, value);
+    return true;
+  } catch {
+    return false;
+  }
 }

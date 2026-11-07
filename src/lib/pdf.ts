@@ -2,7 +2,7 @@
 // logo and business top left, title and numbers top right, the client, the lines, the totals, the notes.
 import { format, lineTotal, plainBp, plainMilli } from './money';
 import { blankLine, docTotals, itemsOf, shownClient, showDay, type Data, type Doc } from './model';
-import { Est } from './words';
+import { Est, Tax } from './words';
 
 export const PAGE = { width: 595, height: 842 }; // A4 in points
 
@@ -54,7 +54,7 @@ export function pdfHtml(data: Data, docId: number, logoUri: string | null, local
   const sums = [
     `<tr><td>Subtotal</td><td class="num">${esc(money(t.subtotal))}</td></tr>`,
     doc.discountBp ? `<tr><td>Discount ${esc(plainBp(doc.discountBp))}%</td><td class="num">${esc(money(-t.discount))}</td></tr>` : '',
-    doc.taxBp ? `<tr><td>Tax ${esc(plainBp(doc.taxBp))}%</td><td class="num">${esc(money(t.tax))}</td></tr>` : '',
+    doc.taxBp ? `<tr><td>${Tax} ${esc(plainBp(doc.taxBp))}%</td><td class="num">${esc(money(t.tax))}</td></tr>` : '',
     `<tr class="total"><td>Total</td><td class="num">${esc(money(t.total))}</td></tr>`,
   ].join('');
 

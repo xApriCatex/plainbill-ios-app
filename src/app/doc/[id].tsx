@@ -21,7 +21,7 @@ import { Icon } from '@/ui/Icon';
 import { SaveNote } from '@/ui/SaveNote';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
-import { est } from '@/lib/words';
+import { est, Tax } from '@/lib/words';
 import { afterSend } from '@/lib/rate';
 
 const MARK = decimalMark();
@@ -249,7 +249,7 @@ export default function DocScreen() {
             }}
           />
           <NumberField
-            label="Tax %"
+            label={`${Tax} %`}
             style={{ flex: 1 }}
             value={doc.taxBp}
             show={showPct}
@@ -266,7 +266,7 @@ export default function DocScreen() {
         <View style={[styles.card, styles.sums, { backgroundColor: c.card, borderColor: c.line }]}>
           <Sum label="Subtotal" value={money(t.subtotal)} />
           {t.discount !== 0n && <Sum label="Discount" value={money(-t.discount)} />}
-          {t.tax !== 0n && <Sum label="Tax" value={money(t.tax)} />}
+          {t.tax !== 0n && <Sum label={Tax} value={money(t.tax)} />}
           <Sum label="Total" value={money(t.total)} strong />
         </View>
 

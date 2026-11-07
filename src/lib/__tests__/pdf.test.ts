@@ -8,18 +8,21 @@ import { docTotals, itemsOf } from '../model';
 import { format } from '../money';
 import { esc, pdfHtml } from '../pdf';
 
-const demo = path.join(__dirname, '../../../../../../../Apps/Plainbill/store/demo-backup.json');
+// PB_DEMO=uk prints the UK store's demo (demo-backup-uk.json, en-GB) instead.
+const uk = process.env.PB_DEMO === 'uk';
+const demo = path.join(__dirname, `../../../../../../../Apps/Plainbill/store/demo-backup${uk ? '-uk' : ''}.json`);
+const loc = uk ? 'en-GB' : 'en-US';
 
 test('the demo invoice prints with its client, lines and total', () => {
   const { data } = readBackup(fs.readFileSync(demo, 'utf8'));
   const doc = data.docs.find(d => d.number === 'INV-0013')!;
-  const html = pdfHtml(data, doc.id, null, 'en-US');
+  const html = pdfHtml(data, doc.id, null, loc);
   expect(html).toContain('INV-0013');
-  expect(html).toContain('Oak Lane Carpentry');
+  expect(html).toContain(uk ? 'Oak Lane Joinery' : 'Oak Lane Carpentry');
   const lines = itemsOf(data.items, doc.id);
   expect(lines.length).toBeGreaterThan(0);
   for (const l of lines) if (l.description.trim()) expect(html).toContain(esc(l.description.trim()));
-  expect(html).toContain(esc(format(docTotals(doc, data.items).total, doc.currency, 'en-US')));
+  expect(html).toContain(esc(format(docTotals(doc, data.items).total, doc.currency, loc)));
   expect(html).not.toContain('undefined');
   expect(html).not.toContain('NaN');
   const out = process.env.PB_PDF_OUT;

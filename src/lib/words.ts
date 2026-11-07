@@ -20,3 +20,7 @@ export const usesQuote = QUOTE_REGIONS.has((region() ?? '').toUpperCase());
 export const Est = usesQuote ? 'Quote' : 'Estimate';
 /** "quote" or "estimate". */
 export const est = Est.toLowerCase();
+
+/** What sales tax is called: VAT in the UK and Ireland, GST in Australia and New Zealand, Tax elsewhere. */
+const r = (region() ?? '').toUpperCase();
+export const Tax = r === 'GB' || r === 'IE' ? 'VAT' : r === 'AU' || r === 'NZ' ? 'GST' : 'Tax';

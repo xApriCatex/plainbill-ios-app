@@ -28,3 +28,9 @@ test('rating prompt only at the 1st and 5th send', () => {
   const { shouldAsk } = require('../rate');
   expect([0, 1, 2, 4, 5, 6, 50].filter(shouldAsk)).toEqual([1, 5]);
 });
+
+test('tax is VAT in the UK, GST in Australia, Tax in the US', () => {
+  expect(load('en-GB', 'GB').Tax).toBe('VAT');
+  expect(load('en-AU', 'AU').Tax).toBe('GST');
+  expect(load('en-US', 'US').Tax).toBe('Tax');
+});

@@ -14,7 +14,7 @@ import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import { sendBackup, sendCsv } from '@/lib/send';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
-import { Est } from '@/lib/words';
+import { Est, Tax } from '@/lib/words';
 import { PRIVACY, restore as restorePurchase, SITE, useUnlock } from '@/lib/unlock';
 import { confirm, notify } from '@/ui/ask';
 import { Button } from '@/ui/Button';
@@ -178,7 +178,7 @@ export default function BusinessScreen() {
           }}
         />
         <NumberField
-          label="Usual tax %"
+          label={`Usual ${Tax === 'Tax' ? 'tax' : Tax} %`}
           style={{ flex: 1 }}
           value={b.defaultTaxBp}
           show={n => editText(plainBp(n), MARK)}

@@ -15,7 +15,7 @@ import {
   type Item,
 } from './model';
 import { parseSent } from './sends';
-import { Est, est } from './words';
+import { Est, est, Tax } from './words';
 
 const APP = 'plainbill';
 const VERSION = 1;
@@ -291,6 +291,6 @@ export function csv(data: Data): string {
         plainCents(t.total),
       ];
     });
-  const head = ['Type', 'Number', 'Status', 'Client', 'Issued', 'Due', 'Currency', 'Subtotal', 'Discount', 'Tax', 'Total'];
+  const head = ['Type', 'Number', 'Status', 'Client', 'Issued', 'Due', 'Currency', 'Subtotal', 'Discount', Tax, 'Total'];
   return [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }

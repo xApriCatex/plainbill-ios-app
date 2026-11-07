@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
+import { Button } from '@/ui/Button';
 import { Icon } from '@/ui/Icon';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
@@ -16,6 +17,7 @@ export default function Pick() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const id = Number(useLocalSearchParams<{ id: string }>().id);
+  const exists = useStore(s => s.data.docs.some(d => d.id === id));
   const current = useStore(s => s.data.docs.find(d => d.id === id)?.clientId ?? null);
   const clients = useStore(s => s.data.clients);
   const people = useMemo(
@@ -51,6 +53,16 @@ export default function Pick() {
     </Pressable>
   );
 
+  // a link to a document that no longer exists (or never did) gets a plain dead end, not a picker that does nothing
+  if (!exists) {
+    return (
+      <View style={[styles.gone, { backgroundColor: c.bg }]}>
+        <Text style={[styles.sub, { color: c.muted }]}>This document is gone.</Text>
+        <Button label="Back to the list" kind="secondary" onPress={close} />
+      </View>
+    );
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <FlatList
@@ -84,6 +96,7 @@ export default function Pick() {
 }
 
 const styles = StyleSheet.create({
+  gone: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

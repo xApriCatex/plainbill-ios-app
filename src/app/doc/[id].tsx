@@ -47,7 +47,6 @@ export default function DocScreen() {
   const clients = useStore(s => s.data.clients);
   const businessName = useStore(s => s.data.business.name);
   const today = useStore(s => s.today);
-  const saveFailed = useStore(s => s.saveFailed);
   const { unlimited } = useUnlock();
   const lines = useMemo(() => itemsOf(allItems, id), [allItems, id]);
 
@@ -275,16 +274,7 @@ export default function DocScreen() {
         {!businessName.trim() && (
           <Button label="Your business name is not set: it will be missing from the PDF" kind="plain" onPress={() => router.push('/business')} />
         )}
-        {saveFailed ? (
-          <View style={[styles.warn, { backgroundColor: c.banner }]}>
-            <Text style={[styles.body, { color: c.text }]}>
-              Changes are NOT being saved: the phone could not write them. Free up some space, then try again.
-            </Text>
-            <Button label="Try again" kind="secondary" onPress={() => void store.retrySave()} />
-          </View>
-        ) : (
-          <Text style={[styles.small, { color: c.muted, textAlign: 'center' }]}>Saved as you type. Works offline.</Text>
-        )}
+        <SaveNote ok="Saved as you type. Works offline." />
       </ScrollView>
 
       <View

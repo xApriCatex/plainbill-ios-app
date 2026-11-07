@@ -251,6 +251,41 @@ export function dropClientIfBlank(data: Data, clientId: number): Data {
   return deleteClient(data, clientId);
 }
 
+// ---- client names (APP-CHECKLIST rule 40y): trimmed, never blank, one client per name ----
+
+/** The name as it is kept: no spaces at the ends, runs of spaces made one. */
+export const tidyName = (s: string) => s.normalize('NFKC').replace(/\s+/g, ' ').trim();
+/** Two names are the same client when they match ignoring capitals and spacing. */
+export const nameKey = (s: string) => tidyName(s).toLocaleLowerCase();
+
+/** The earlier client with the same name as this one, if there is one. */
+export function sameNameAs(data: Data, clientId: number): Client | undefined {
+  const c = data.clients.find(x => x.id === clientId);
+  const key = c ? nameKey(c.name) : '';
+  if (!key) return undefined;
+  return data.clients.find(x => x.id !== clientId && nameKey(x.name) === key);
+}
+
+/** Run when a client screen closes. The name is tidied; a blank name with other details takes the email, phone or
+ *  first address line; a name another client already has joins the two into the other one (its documents move
+ *  over, and blank details are filled from this one); a client with nothing at all is dropped. */
+export function leaveClient(data: Data, clientId: number): Data {
+  const c = data.clients.find(x => x.id === clientId);
+  if (!c) return data;
+  const name = tidyName(c.name) || tidyName(c.email) || tidyName(c.phone) || tidyName(c.address.split('\n')[0] ?? '');
+  if (!name) return dropClientIfBlank(data, clientId);
+  let out = name === c.name ? data : editClient(data, clientId, { name });
+  const twin = sameNameAs(out, clientId);
+  if (!twin) return out;
+  const fill = (a: string, b: string) => (a.trim() ? a : b);
+  out = editClient(out, twin.id, { email: fill(twin.email, c.email), phone: fill(twin.phone, c.phone), address: fill(twin.address, c.address) });
+  return {
+    ...out,
+    clients: out.clients.filter(x => x.id !== clientId),
+    docs: out.docs.map(d => (d.clientId === clientId ? { ...d, clientId: twin.id } : d)),
+  };
+}
+
 export function docCountFor(data: Data, clientId: number): number {
   return data.docs.filter(d => d.clientId === clientId).length;
 }

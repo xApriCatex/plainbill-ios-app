@@ -223,6 +223,7 @@ export function createClient(fill?: Parameters<typeof ops.newClient>[1]): number
 export const editClient = (id: number, change: Parameters<typeof ops.editClient>[2]) => commit(ops.editClient(state.data, id, change));
 export const deleteClient = (id: number) => commit(ops.deleteClient(state.data, id));
 export const dropClientIfBlank = (id: number) => commit(ops.dropClientIfBlank(state.data, id));
+export const leaveClient = (id: number) => commit(ops.leaveClient(state.data, id));
 
 // ---- business ----
 export function editBusiness(change: Partial<Omit<Data['business'], 'logo' | 'lastInvoiceNo' | 'lastEstimateNo'>>) {

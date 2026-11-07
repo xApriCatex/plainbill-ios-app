@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { sameNameAs } from '@/lib/ops';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
 import { Button } from '@/ui/Button';
@@ -17,8 +18,10 @@ export default function ClientScreen() {
   const id = Number(params.id);
   const client = useStore(s => s.data.clients.find(x => x.id === id));
   const docCount = useStore(s => s.data.docs.filter(d => d.clientId === id).length);
+  const twin = useStore(s => sameNameAs(s.data, id)?.name);
 
-  useEffect(() => () => store.dropClientIfBlank(id), [id]);
+  // Leaving tidies the name, and joins this client into one of the same name (rule 40y).
+  useEffect(() => () => store.leaveClient(id), [id]);
 
   if (!client) {
     return (
@@ -38,7 +41,18 @@ export default function ClientScreen() {
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.wrap}>
-      <Field label="Name" value={client.name} onChange={name => edit({ name })} autoCapitalize="words" textContentType="name" />
+      <Field
+        label="Name"
+        value={client.name}
+        onChange={name => edit({ name })}
+        autoCapitalize="words"
+        textContentType="name"
+        note={
+          twin
+            ? `You already have a client called ${twin}. On leaving, this one joins them: their documents move over and any blank details are filled in.`
+            : undefined
+        }
+      />
       <Field
         label="Email"
         value={client.email}

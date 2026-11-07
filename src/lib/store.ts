@@ -200,6 +200,8 @@ export function duplicate(docId: number): number | null {
 
 export const editDoc = (id: number, change: Parameters<typeof ops.editDoc>[2]) => commit(ops.editDoc(state.data, id, change));
 export const setClient = (id: number, clientId: number | null) => commit(ops.setClient(state.data, id, clientId));
+export const setIssueDay = (id: number, day: number) => commit(ops.setIssueDay(state.data, id, day));
+export const setDueDay = (id: number, day: number) => commit(ops.setDueDay(state.data, id, day));
 export const setStatus = (id: number, s: Parameters<typeof ops.setStatus>[2]) => commit(ops.setStatus(state.data, id, s));
 export const deleteDoc = (id: number) => commit(ops.deleteDoc(state.data, id));
 export const dropIfEmpty = (id: number) => commit(ops.dropIfEmpty(state.data, id));

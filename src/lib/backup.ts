@@ -21,6 +21,8 @@ const VERSION = 1;
 
 export const NOT_BACKUP = 'This is not a Plainbill backup file.';
 export const NEWER = 'This backup was made by a newer Plainbill. Update the app first.';
+export const EMPTY = 'This backup file is empty. Nothing was changed.';
+export const CUT_OFF = 'This backup file is cut off (it ends part-way through). Nothing was changed. Make the backup again, or use an older copy.';
 
 /** [logo] is the logo picture as base64, or null. */
 export function exportBackup(data: Data, logo: string | null, now = Date.now(), sent: readonly string[] = []): string {
@@ -132,10 +134,13 @@ export function looksLikePicture(b64: string): boolean {
 /** Reads a backup completely, so a damaged or foreign file is refused before anything on the phone is touched.
  *  Throws an Error whose message can be shown as it is. */
 export function readBackup(text: string): Contents {
+  if (!text.trim()) throw new Error(EMPTY);
   let o: unknown;
   try {
     o = JSON.parse(text);
   } catch {
+    // The start of a real backup that does not read to the end was cut off in copying, not some other file.
+    if (/^\s*\{/.test(text) && /"app"\s*:\s*"plainbill"/.test(text.slice(0, 400))) throw new Error(CUT_OFF);
     throw new Error(NOT_BACKUP);
   }
   if (!isObj(o) || o.app !== APP) throw new Error(NOT_BACKUP);
@@ -230,8 +235,10 @@ function parse(o: Obj): Contents {
 
   const inv = docs.filter(d => d.kind === 'INV').length;
   const summary = `${inv} invoices, ${docs.length - inv} estimates, ${clients.length} clients`;
-  // Older and Android backups have no list: nothing is counted from them.
+  // Older and Android backups have no list: nothing is counted from them. A list that is there must read whole.
+  if (o.sent !== undefined && !Array.isArray(o.sent)) damaged('the counted invoices are unreadable');
   const sent = Array.isArray(o.sent) ? parseSent(JSON.stringify(o.sent)) : [];
+  if (Array.isArray(o.sent) && sent.length !== o.sent.length) damaged('the counted invoices are unreadable');
   return { data: { business, clients, docs, items }, logo, summary, sent };
 }
 

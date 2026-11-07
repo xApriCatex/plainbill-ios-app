@@ -10,11 +10,14 @@ export function DateField({
   label,
   day,
   onDay,
+  min = MIN_DAY,
   style,
 }: {
   label: string;
   day: number;
   onDay: (day: number) => void;
+  /** The earliest day the record can have (a due date never comes before the document's own date). */
+  min?: number;
   style?: StyleProp<ViewStyle>;
 }) {
   const c = useColors();
@@ -25,11 +28,13 @@ export function DateField({
         type: 'date',
         'aria-label': label,
         value: isoDay(day),
-        min: isoDay(MIN_DAY),
+        min: isoDay(min),
         max: isoDay(MAX_DAY),
         onChange: (e: { target: { value: string } }) => {
           const t = Date.parse(`${e.target.value}T00:00:00Z`);
-          if (!Number.isNaN(t)) onDay(Math.round(t / 86_400_000));
+          // A typed date outside the range is refused; the box goes back to the date it had.
+          const d = Math.round(t / 86_400_000);
+          if (!Number.isNaN(t) && d >= min && d <= MAX_DAY) onDay(d);
         },
         style: {
           fontSize: 17,

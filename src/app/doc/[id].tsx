@@ -157,16 +157,17 @@ export default function DocScreen() {
             day={doc.issueDay}
             onDay={d => {
               touch();
-              store.editDoc(id, { issueDay: d });
+              store.setIssueDay(id, d);
             }}
           />
           {doc.dueDay != null ? (
             <DateField
               label={inv ? 'Due' : 'Valid until'}
               day={doc.dueDay}
+              min={doc.issueDay}
               onDay={d => {
                 touch();
-                store.editDoc(id, { dueDay: d });
+                store.setDueDay(id, d);
               }}
             />
           ) : (

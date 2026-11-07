@@ -84,6 +84,7 @@ export function ClientDelete({ id }: { id: number }) {
   const c = useColors();
   const router = useRouter();
   const exists = useStore(s => s.data.clients.some(x => x.id === id));
+  const docs = useStore(s => s.data.docs.filter(d => d.clientId === id).length);
   if (!exists) return null;
   return (
     <Pressable
@@ -92,7 +93,15 @@ export function ClientDelete({ id }: { id: number }) {
       hitSlop={10}
       style={styles.text}
       onPress={async () => {
-        const yes = await confirm('Delete this client?', 'Their documents stay, without a client on them.', 'Delete', true, 'Keep');
+        const yes = await confirm(
+          'Delete this client?',
+          docs
+            ? `Their ${docs === 1 ? 'document stays' : `${docs} documents stay`} in your lists and the spreadsheet, still showing this client’s name and details.`
+            : 'They are on no documents.',
+          'Delete',
+          true,
+          'Keep',
+        );
         if (!yes) return;
         store.deleteClient(id);
         if (router.canGoBack()) router.back();

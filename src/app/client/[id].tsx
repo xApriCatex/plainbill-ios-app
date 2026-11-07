@@ -7,6 +7,7 @@ import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
 import { Button } from '@/ui/Button';
 import { Field } from '@/ui/Field';
+import { SaveNote } from '@/ui/SaveNote';
 import { useColors } from '@/ui/theme';
 
 export default function ClientScreen() {
@@ -49,9 +50,7 @@ export default function ClientScreen() {
       />
       <Field label="Phone" value={client.phone} onChange={phone => edit({ phone })} keyboardType="phone-pad" textContentType="telephoneNumber" />
       <Field label="Address" multiline value={client.address} onChange={address => edit({ address })} textContentType="fullStreetAddress" />
-      <Text style={[styles.small, { color: c.muted }]}>
-        {docCount ? `On ${docCount} document${docCount === 1 ? '' : 's'}. ` : ''}Saved as you type.
-      </Text>
+      <SaveNote ok={`${docCount ? `On ${docCount} document${docCount === 1 ? '' : 's'}. ` : ''}Saved as you type.`} />
     </ScrollView>
   );
 }

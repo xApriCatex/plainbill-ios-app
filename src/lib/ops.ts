@@ -111,14 +111,27 @@ function snap(c: Client | undefined): Pick<Doc, 'snapName' | 'snapEmail' | 'snap
   return { snapName: c?.name ?? '', snapEmail: c?.email ?? '', snapPhone: c?.phone ?? '', snapAddress: c?.address ?? '' };
 }
 
-/** Choosing a client. On a document already sent, the shown client changes too. */
+/** Choosing a client (or none). The kept copy is replaced too, so a draft left by a deleted client can be cleared. */
 export function setClient(data: Data, docId: number, clientId: number | null, now = Date.now()): Data {
   const d = data.docs.find(x => x.id === docId);
   if (!d) return data;
   const c = clientId == null ? undefined : data.clients.find(x => x.id === clientId);
-  const change: Partial<Doc> = { clientId: c ? c.id : null };
-  if (d.status !== 'DRAFT') Object.assign(change, snap(c));
-  return editDoc(data, docId, change, now);
+  return editDoc(data, docId, { clientId: c ? c.id : null, ...snap(c) }, now);
+}
+
+/** A new issue date. A due date it would pass moves with it, keeping the same number of days to pay. */
+export function setIssueDay(data: Data, docId: number, day: number, now = Date.now()): Data {
+  const d = data.docs.find(x => x.id === docId);
+  if (!d) return data;
+  const dueDay = d.dueDay != null && d.dueDay < day ? day + (d.dueDay - d.issueDay) : d.dueDay;
+  return editDoc(data, docId, { issueDay: day, dueDay }, now);
+}
+
+/** A due (or valid-until) date before the document's own date is refused (APP-CHECKLIST rule 40u). */
+export function setDueDay(data: Data, docId: number, day: number, now = Date.now()): Data {
+  const d = data.docs.find(x => x.id === docId);
+  if (!d || day < d.issueDay) return data;
+  return editDoc(data, docId, { dueDay: day }, now);
 }
 
 /** Leaving draft keeps a copy of the client as they are now, so later edits to the client do not rewrite it. */
@@ -221,12 +234,14 @@ export function editClient(data: Data, clientId: number, change: Partial<Omit<Cl
   return { ...data, clients: data.clients.map(c => (c.id === clientId ? { ...c, ...change } : c)) };
 }
 
-/** Their documents stay. A draft simply has no client any more; a sent one still shows the copy kept at sending. */
+/** Their documents stay, in the lists and the spreadsheet, still showing who they were for: a sent one keeps the copy
+ *  made at sending, and a draft gets a copy of the client as they are now (APP-CHECKLIST rule 40r). */
 export function deleteClient(data: Data, clientId: number): Data {
+  const c = data.clients.find(x => x.id === clientId);
   return {
     ...data,
-    clients: data.clients.filter(c => c.id !== clientId),
-    docs: data.docs.map(d => (d.clientId === clientId ? { ...d, clientId: null } : d)),
+    clients: data.clients.filter(x => x.id !== clientId),
+    docs: data.docs.map(d => (d.clientId !== clientId ? d : d.status === 'DRAFT' ? { ...d, ...snap(c), clientId: null } : { ...d, clientId: null })),
   };
 }
 

@@ -18,6 +18,7 @@ import { PRIVACY, restore as restorePurchase, SITE, useUnlock } from '@/lib/unlo
 import { confirm, notify } from '@/ui/ask';
 import { Button } from '@/ui/Button';
 import { Field, NumberField } from '@/ui/Field';
+import { SaveNote } from '@/ui/SaveNote';
 import { haptic, useColors } from '@/ui/theme';
 
 const MARK = decimalMark();

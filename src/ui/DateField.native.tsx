@@ -10,11 +10,14 @@ export function DateField({
   label,
   day,
   onDay,
+  min = MIN_DAY,
   style,
 }: {
   label: string;
   day: number;
   onDay: (day: number) => void;
+  /** The earliest day the record can have (a due date never comes before the document's own date). */
+  min?: number;
   style?: StyleProp<ViewStyle>;
 }) {
   const c = useColors();
@@ -26,11 +29,11 @@ export function DateField({
         value={dateOfDay(day)}
         mode="date"
         display="compact"
-        minimumDate={dateOfDay(MIN_DAY)}
+        minimumDate={dateOfDay(min)}
         maximumDate={dateOfDay(MAX_DAY)}
         accentColor={c.primary}
         onChange={(e, d) => {
-          if (e.type === 'set' && d) onDay(dayOf(d));
+          if (e.type === 'set' && d && dayOf(d) >= min && dayOf(d) <= MAX_DAY) onDay(dayOf(d));
         }}
         style={styles.picker}
       />

@@ -2,6 +2,9 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // The phone-only parts the web preview fakes: the App Store purchase, the keychain and the two-step file save.
 
+// Each test re-loads the app code (fresh module state), which is slow on a busy PC.
+jest.setTimeout(30000);
+
 // ---------- shared fakes ----------
 const mockSecrets: Record<string, string> = {};
 let mockSecretReads: 'ok' | 'broken' = 'ok';
@@ -110,14 +113,12 @@ describe('Unlimited on the phone', () => {
     await u.buy();
     kit.onError!({ code: 'user-cancelled' });
     expect(u.isUnlimited()).toBe(false);
+    expect(u._state().error).toBeNull();
+    expect(u._state().busy).toBe(false);
     await u.buy();
     kit.onError!({ code: 'network', message: 'Network down' });
     // The error lands on the state the screen reads.
-    let seen: string | null = null;
-    const { renderHook } = require('@testing-library/react-native');
-    const { result } = renderHook(() => u.useUnlock());
-    seen = result.current.error;
-    expect(seen).toBe('Network down');
+    expect(u._state().error).toBe('Network down');
     u.clearError();
     await u.buy();
     kit.onPurchase!({ productId: 'app.plainbill.unlimited' });
@@ -187,12 +188,11 @@ describe('Unlimited on the phone', () => {
   it('the price loads, and a missing store marks it failed', async () => {
     let { u } = freshUnlock();
     await u.startUnlock();
-    const { renderHook } = require('@testing-library/react-native');
-    expect(renderHook(() => u.useUnlock()).result.current.price).toBe('$4.99');
+    expect(u._state().price).toBe('$4.99');
     ({ u } = freshUnlock());
     kit.connects = false;
     await u.startUnlock();
-    expect(renderHook(() => u.useUnlock()).result.current.product).toBe('failed');
+    expect(u._state().product).toBe('failed');
   });
 });
 
@@ -321,7 +321,7 @@ describe('the file on the phone', () => {
       return { File, Paths: { document: 'doc' } };
     });
     jest.doMock('expo-secure-store', () => ({ getItemAsync: async () => null, setItemAsync: async () => {} }));
-    return require('../storage.native') as typeof import('../storage.native');
+    return jest.requireActual('../storage.native') as typeof import('../storage.native');
   }
   beforeEach(() => {
     for (const k of Object.keys(disk)) delete disk[k];

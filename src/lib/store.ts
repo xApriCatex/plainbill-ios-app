@@ -278,7 +278,8 @@ export function pictureType(base64: string): string {
   if (base64.startsWith('/9j/')) return 'jpg';
   if (base64.startsWith('R0lGOD')) return 'gif';
   if (base64.startsWith('UklGR')) return 'webp';
-  if (/^AAAA.{1,3}ZnR5cGhlaW|^AAAA.{1,3}ZnR5cG1pZjE|^AAAA.{1,3}ZnR5cGhlaX/.test(base64)) return 'heic';
+  // HEIC: a box size, then "ftyp" and a brand (heic, heix, hevc, mif1); bytes 6-11 sit at base64 places 8-15.
+  if (['eXBoZWlj', 'eXBoZWl4', 'eXBoZXZj', 'eXBtaWYx'].includes(base64.slice(8, 16))) return 'heic';
   return 'png';
 }
 

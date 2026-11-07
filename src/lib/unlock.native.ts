@@ -36,6 +36,9 @@ export function useUnlock() {
   return { ...s, unlimited: s.status === 'owned' };
 }
 
+/** Tests only: the current state without React. */
+export const _state = () => state;
+
 export function isUnlimited() {
   return state.status === 'owned';
 }

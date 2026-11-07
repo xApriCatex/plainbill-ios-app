@@ -38,9 +38,13 @@ jest.mock('../files', () => ({
 }));
 let mockShared = true;
 let mockFullAfterShare = false;
+let mockShares = 0;
+let mockShareGate: Promise<void> | null = null;
 jest.mock('../share', () => ({
   pdfFile: async () => 'file.pdf',
   shareFile: async () => {
+    mockShares++;
+    if (mockShareGate) await mockShareGate;
     if (mockFullAfterShare) mockWriteFails = true;
     return mockShared;
   },
@@ -59,7 +63,7 @@ type Kit = {
   restoreThrows: boolean;
   onPurchase?: (p: { productId: string }) => void;
   onError?: (e: { code: string; message?: string }) => void;
-  release?: () => void;
+  release?: (found?: { productId: string }[]) => void;
 };
 const kit: Kit = { owned: false, connects: true, restoreThrows: false };
 jest.mock('expo-iap', () => ({
@@ -67,7 +71,7 @@ jest.mock('expo-iap', () => ({
   initConnection: async () => kit.connects,
   getAvailablePurchases: () => {
     if (kit.owned === 'throws') return Promise.reject(new Error('no store'));
-    if (kit.owned === 'hang') return new Promise(r => (kit.release = () => r([])));
+    if (kit.owned === 'hang') return new Promise(r => (kit.release = found => r(found ?? [])));
     return Promise.resolve(kit.owned ? [{ productId: 'app.plainbill.unlimited' }] : []);
   },
   finishTransaction: async () => {},
@@ -256,6 +260,8 @@ function freshStore() {
   mockWriteFails = false;
   mockReadFails = false;
   mockFullAfterShare = false;
+  mockShares = 0;
+  mockShareGate = null;
   return require('../store') as typeof import('../store');
 }
 

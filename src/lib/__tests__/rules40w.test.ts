@@ -75,11 +75,14 @@ describe('40x: a double tap on a create button makes one record', () => {
       return r.id;
     };
     const t0 = 1_000_000;
-    expect(oncePerBurst('new:INV', make, t0)).toBe(1);
+    const first = oncePerBurst('new:INV', make, t0);
+    expect(first).toBe(data.docs[0].id);
     expect(oncePerBurst('new:INV', make, t0 + 80)).toBeNull();
     expect(oncePerBurst('new:INV', make, t0 + BURST_MS - 1)).toBeNull();
     expect(data.docs).toHaveLength(1);
-    expect(oncePerBurst('new:INV', make, t0 + BURST_MS)).toBe(2);
+    const second = oncePerBurst('new:INV', make, t0 + BURST_MS);
+    expect(second).toBe(data.docs[1].id);
+    expect(second).not.toBe(first);
     expect(data.docs.map(d => d.number)).toEqual(['INV-0001', 'INV-0002']);
   });
 

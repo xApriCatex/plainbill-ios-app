@@ -209,7 +209,7 @@ export default function BusinessScreen() {
       <Button label="Restore purchase" kind="plain" busy={busy === 'purchase'} disabled={buying} onPress={restoreBought} />
 
       <View style={{ marginTop: 10 }}>
-        <SaveNote ok="Saved as you type. Nothing leaves your phone unless you choose to share it." />
+        <SaveNote ok="Saved as you type. Plainbill never uploads your details: they go only where you choose to share them." />
       </View>
       <View style={styles.links}>
         <Button label="Privacy policy" kind="plain" onPress={() => WebBrowser.openBrowserAsync(PRIVACY)} />

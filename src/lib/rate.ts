@@ -10,29 +10,43 @@ export const ASK_AT = [1, 5];
 
 export const shouldAsk = (sends: number) => ASK_AT.includes(sends);
 
-let busy = false;
-
-/** Call after a PDF was sent. Counts the send and, at the chosen counts, asks iOS to show its rating prompt. */
-export async function afterSend(): Promise<void> {
-  if (busy) return;
-  busy = true;
+/** The saved send count: 0 when there is no file yet, null when it can't be read (then nothing is counted or asked). */
+async function readCount(): Promise<number | null> {
   try {
-    let n = 0;
-    try {
-      n = Number(JSON.parse((await readText(FILE)) ?? '{}').sends) || 0;
-    } catch {
-      n = 0;
-    }
-    n += 1;
+    const t = await readText(FILE);
+    if (t == null) return 0;
+    const n = Number(JSON.parse(t).sends);
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+async function countAndMaybeAsk(): Promise<void> {
+  const before = await readCount();
+  if (before == null) return; // never overwrite a count we couldn't read, so no prompt is asked twice
+  const n = before + 1;
+  try {
     await writeText(FILE, JSON.stringify({ sends: n }));
-    if (shouldAsk(n) && (await StoreReview.isAvailableAsync())) {
-      // A moment's pause so the share sheet has gone and the person sees their sent invoice first.
-      await new Promise(r => setTimeout(r, 1200));
-      await StoreReview.requestReview();
-    }
+  } catch {
+    return;
+  }
+  if (!shouldAsk(n)) return;
+  try {
+    if (!(await StoreReview.isAvailableAsync())) return;
+    // A moment's pause so the share sheet has gone and the person sees their sent invoice first.
+    await new Promise(r => setTimeout(r, 1200));
+    await StoreReview.requestReview();
   } catch {
     // A rating prompt is never worth an error message.
-  } finally {
-    busy = false;
   }
+}
+
+// Sends are counted one after another, so a send made while the prompt is waiting is still counted.
+let queue: Promise<void> = Promise.resolve();
+
+/** Call after a PDF was sent. Counts the send and, at the chosen counts, asks iOS to show its rating prompt. */
+export function afterSend(): Promise<void> {
+  queue = queue.then(countAndMaybeAsk, countAndMaybeAsk);
+  return queue;
 }

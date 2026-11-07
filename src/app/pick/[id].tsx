@@ -38,6 +38,7 @@ export default function Pick() {
       key={key}
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
+      aria-selected={on}
       onPress={onPress}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.photoBg : c.card, borderColor: c.line }]}>
       <View style={{ flex: 1 }}>

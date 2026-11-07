@@ -23,6 +23,8 @@ export function Button({ label, onPress, kind = 'primary', busy, disabled, hint,
       accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityState={{ disabled: !!off, busy: !!busy }}
+      aria-disabled={!!off}
+      aria-busy={!!busy}
       disabled={off}
       onPress={onPress}
       style={({ pressed }) => [

@@ -75,6 +75,7 @@ export default function Home() {
               key={key}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
+              aria-selected={on}
               onPress={() => {
                 if (!on) haptic.edge();
                 setTab(key);

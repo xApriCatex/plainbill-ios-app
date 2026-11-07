@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { oncePerBurst } from '@/lib/burst';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
 import { Button } from '@/ui/Button';
@@ -76,11 +77,12 @@ export default function Pick() {
               'new',
               '+ New client',
               false,
-              () => {
-                const cid = store.createClient();
-                store.setClient(id, cid);
-                router.replace({ pathname: '/client/[id]', params: { id: String(cid), fresh: '1' } });
-              },
+              () =>
+                oncePerBurst('new:CLIENTS', () => {
+                  const cid = store.createClient();
+                  store.setClient(id, cid);
+                  router.replace({ pathname: '/client/[id]', params: { id: String(cid), fresh: '1' } });
+                }),
               undefined,
               true,
             )}

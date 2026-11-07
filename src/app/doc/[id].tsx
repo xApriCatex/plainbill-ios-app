@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { oncePerBurst } from '@/lib/burst';
 import { decimalMark, editText, format, lineTotal, parseBp, parseCents, parseMilli, plainBp, plainCents, plainMilli } from '@/lib/money';
 import { docTotals, itemsOf, overdue, shownClient, statusWord, type Item } from '@/lib/model';
 import { suggestions } from '@/lib/ops';
@@ -221,10 +222,12 @@ export default function DocScreen() {
         <Button
           label="+ Add line"
           kind="secondary"
-          onPress={() => {
-            touch();
-            store.addItem(id);
-          }}
+          onPress={() =>
+            oncePerBurst(`line:${id}`, () => {
+              touch();
+              store.addItem(id);
+            })
+          }
         />
 
         <View style={styles.pair}>

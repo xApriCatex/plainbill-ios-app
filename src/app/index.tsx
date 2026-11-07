@@ -4,6 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { oncePerBurst } from '@/lib/burst';
 import { format } from '@/lib/money';
 import { docTotals, overdue, shownClient, showDay, statusWord, linesByDoc, type Kind } from '@/lib/model';
 import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
@@ -54,11 +55,13 @@ export default function Home() {
   const openDoc = (id: number, fresh = false) =>
     router.push({ pathname: '/doc/[id]', params: fresh ? { id: String(id), fresh: '1' } : { id: String(id) } });
 
-  const create = () => {
-    haptic.decide();
-    if (tab === 'CLIENTS') router.push({ pathname: '/client/[id]', params: { id: String(store.createClient()), fresh: '1' } });
-    else openDoc(store.createDoc(tab as Kind), true);
-  };
+  // A double tap makes one record (rule 40x).
+  const create = () =>
+    oncePerBurst(`new:${tab}`, () => {
+      haptic.decide();
+      if (tab === 'CLIENTS') router.push({ pathname: '/client/[id]', params: { id: String(store.createClient()), fresh: '1' } });
+      else openDoc(store.createDoc(tab as Kind), true);
+    });
 
   const header = (
     <View style={styles.head}>

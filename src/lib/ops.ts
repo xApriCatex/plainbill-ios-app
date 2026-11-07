@@ -79,7 +79,9 @@ export function convertToInvoice(data: Data, estimateId: number, today: number, 
     fromEstimateId: est.id,
     updatedAt: now,
   };
-  const docs = data.docs.map(d => (d.id === est.id ? { ...d, status: 'CONVERTED' as Status, updatedAt: now } : d));
+  // Leaving draft keeps a copy of the client, exactly as setStatus does, so later edits to the client do not rewrite it.
+  const kept = est.status === 'DRAFT' && est.clientId != null ? snap(data.clients.find(x => x.id === est.clientId)) : {};
+  const docs = data.docs.map(d => (d.id === est.id ? { ...d, ...kept, status: 'CONVERTED' as Status, updatedAt: now } : d));
   return { id, data: { ...c.data, docs: [...docs, inv], items: [...data.items, ...copyItems(data.items, est.id, id)] } };
 }
 
@@ -183,12 +185,14 @@ function touch(data: Data, docId: number, now = Date.now()): Data {
 export type Suggestion = { description: string; unitCents: number };
 
 /** Things sold before whose words start with (or contain) what is typed, newest price first, one per wording. */
-export function suggestions(data: Data, typed: string, exceptItem?: number, limit = 4): Suggestion[] {
+export function suggestions(data: Data, typed: string, exceptItem?: number, limit = 4, currency?: string): Suggestion[] {
   const q = typed.trim().toLowerCase();
   if (q.length < 2) return [];
   const updated = new Map(data.docs.map(d => [d.id, d.updatedAt]));
+  // A price is only offered in the money it was charged in: $100 is never put on a euro invoice as 100.
+  const sameMoney = new Set(data.docs.filter(d => currency == null || d.currency === currency).map(d => d.id));
   const rows = data.items
-    .filter(i => i.id !== exceptItem && i.description.trim())
+    .filter(i => i.id !== exceptItem && i.description.trim() && sameMoney.has(i.docId))
     .sort((a, b) => (updated.get(b.docId) ?? 0) - (updated.get(a.docId) ?? 0) || b.id - a.id);
   const seen = new Set<string>();
   const starts: Suggestion[] = [];

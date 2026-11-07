@@ -4,17 +4,22 @@
 import fs from 'fs';
 import path from 'path';
 import { readBackup } from '../backup';
-import { pdfHtml } from '../pdf';
+import { docTotals, itemsOf } from '../model';
+import { format } from '../money';
+import { esc, pdfHtml } from '../pdf';
 
 const demo = path.join(__dirname, '../../../../../../../Apps/Plainbill/store/demo-backup.json');
-const has = fs.existsSync(demo);
 
-(has ? test : test.skip)('the demo invoice prints with its client, lines and total', () => {
+test('the demo invoice prints with its client, lines and total', () => {
   const { data } = readBackup(fs.readFileSync(demo, 'utf8'));
   const doc = data.docs.find(d => d.number === 'INV-0013')!;
   const html = pdfHtml(data, doc.id, null, 'en-US');
   expect(html).toContain('INV-0013');
   expect(html).toContain('Oak Lane Carpentry');
+  const lines = itemsOf(data.items, doc.id);
+  expect(lines.length).toBeGreaterThan(0);
+  for (const l of lines) if (l.description.trim()) expect(html).toContain(esc(l.description.trim()));
+  expect(html).toContain(esc(format(docTotals(doc, data.items).total, doc.currency, 'en-US')));
   expect(html).not.toContain('undefined');
   expect(html).not.toContain('NaN');
   const out = process.env.PB_PDF_OUT;

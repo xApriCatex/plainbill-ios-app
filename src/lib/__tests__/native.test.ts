@@ -25,7 +25,16 @@ jest.mock('../storage', () => ({
     return true;
   },
 }));
-jest.mock('../files', () => ({ saveLogo: (_b: string, ext: string) => `logo.${ext}`, deleteLogo: () => {} }));
+jest.mock('../files', () => ({
+  saveLogo: (_b: string, ext: string) => `logo.${ext}`,
+  deleteLogo: () => {},
+  logoDataUri: async () => null,
+  logoBase64: async () => null,
+  cacheText: (n: string) => n,
+}));
+let mockShared = true;
+jest.mock('../share', () => ({ pdfFile: async () => 'file.pdf', shareFile: async () => mockShared }));
+jest.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US' }] }));
 
 function clear(o: Record<string, string>) {
   for (const k of Object.keys(o)) delete o[k];
@@ -284,10 +293,69 @@ describe('saving on a full phone', () => {
   });
 });
 
+describe('sending and moving phones', () => {
+  beforeEach(() => {
+    clear(mockSecrets);
+    mockSecretReads = 'ok';
+    mockSecretWrites = 'ok';
+    mockShared = true;
+  });
+
+  it('a sent invoice is saved as sent at once, so closing the app straight after cannot leave it a draft', async () => {
+    const store = freshStore();
+    const send = require('../send') as typeof import('../send');
+    await store.init();
+    const c = store.createClient({ name: 'Alice' });
+    const id = store.createDoc('INV');
+    store.setClient(id, c);
+    store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
+    expect((await send.sendPdf(id, false)).result).toBe('sent');
+    await tick();
+    // What is on disk now, with no further save: what a restart would load.
+    const disk = JSON.parse(mockFiles['plainbill.json']);
+    const doc = (disk.docs ?? disk.data?.docs).find((d: { id: number }) => d.id === id);
+    expect(doc).toMatchObject({ status: 'SENT', snapName: 'Alice' });
+    expect(JSON.parse(mockSecrets.sent)).toHaveLength(1);
+  });
+
+  it('a share sheet closed without sending changes nothing', async () => {
+    const store = freshStore();
+    const send = require('../send') as typeof import('../send');
+    await store.init();
+    const id = store.createDoc('INV');
+    mockShared = false;
+    expect((await send.sendPdf(id, false)).result).toBe('closed');
+    expect(store.getState().data.docs.find(d => d.id === id)!.status).toBe('DRAFT');
+    expect(mockSecrets.sent).toBeUndefined();
+  });
+
+  it('on a new phone, invoices counted on the old one still resend free, and the count never shrinks', async () => {
+    const month = require('../sends').monthOf(new Date()) as string;
+    const old = freshStore();
+    await old.init();
+    const d = old.getState().data;
+    const text = require('../backup').exportBackup(d, null, 1, [`${month}:INV-0001`, `${month}:INV-0002`]);
+    clear(mockSecrets);
+    mockSecrets.sent = JSON.stringify([`${month}:INV-0009`]);
+    const store = freshStore();
+    await store.init();
+    await store.restore(store.readBackupText(text));
+    await tick();
+    expect(new Set(JSON.parse(mockSecrets.sent))).toEqual(new Set([`${month}:INV-0001`, `${month}:INV-0002`, `${month}:INV-0009`]));
+    expect(store.canSend('INV-0001', false)).toBe(true);
+    expect(store.canSend('INV-0010', false)).toBe(false);
+  });
+});
+
 // ---------- the two-step file save ----------
 describe('the file on the phone', () => {
   type F = { text: string | null; unreadable?: boolean };
   const disk: Record<string, F> = {};
+  let steps = 0;
+  let killAt = 0;
+  const step = () => {
+    if (killAt && ++steps === killAt) throw new Error('killed');
+  };
   function load() {
     jest.resetModules();
     jest.doMock('expo-file-system', () => {
@@ -304,15 +372,19 @@ describe('the file on the phone', () => {
           return disk[this.name].text as string;
         }
         create() {
+          step();
           disk[this.name] = { text: '' };
         }
         write(t: string) {
+          step();
           disk[this.name] = { text: t };
         }
         delete() {
+          step();
           delete disk[this.name];
         }
         move(to: File) {
+          step();
           disk[to.name] = disk[this.name];
           delete disk[this.name];
           this.name = to.name;
@@ -325,6 +397,24 @@ describe('the file on the phone', () => {
   }
   beforeEach(() => {
     for (const k of Object.keys(disk)) delete disk[k];
+    steps = 0;
+    killAt = 0;
+  });
+
+  it('killed at any step of a save: the old or the new book reads back whole, and the next save works', async () => {
+    for (let at = 1; at <= 8; at++) {
+      for (const k of Object.keys(disk)) delete disk[k];
+      const s = load();
+      await s.writeText('book.json', 'one');
+      steps = 0;
+      killAt = at;
+      await s.writeText('book.json', 'two').catch(() => undefined);
+      killAt = 0;
+      expect(['one', 'two']).toContain(await s.readText('book.json'));
+      await s.writeText('book.json', 'three');
+      expect(await s.readText('book.json')).toBe('three');
+      expect(Object.keys(disk)).toEqual(['book.json']);
+    }
   });
 
   it('a save swaps the new text in and leaves no spare copies', async () => {

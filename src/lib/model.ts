@@ -126,6 +126,17 @@ export function itemsOf(items: readonly Item[], docId: number): Item[] {
   return items.filter(i => i.docId === docId).sort((a, b) => a.position - b.position || a.id - b.id);
 }
 
+/** Lines grouped by document in one pass, so a list of thousands of documents does not scan every line for each. */
+export function linesByDoc(items: readonly Item[]): Map<number, Item[]> {
+  const byDoc = new Map<number, Item[]>();
+  for (const i of items) {
+    const list = byDoc.get(i.docId);
+    if (list) list.push(i);
+    else byDoc.set(i.docId, [i]);
+  }
+  return byDoc;
+}
+
 export function docTotals(doc: Doc, items: readonly Item[]): Totals {
   return totals(itemsOf(items, doc.id), doc.discountBp, doc.taxBp);
 }

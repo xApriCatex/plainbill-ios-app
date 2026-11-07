@@ -301,6 +301,12 @@ export async function restore(c: Contents): Promise<void> {
     throw new Error('The phone could not save the restored data. Free up some space and try again.');
   }
   if (old && old !== logo) deleteLogo(old);
+  // Counts only ever grow: the backup's counted invoices are added to this phone's, never put in their place.
+  const merged = [...new Set([...state.sent, ...c.sent])];
+  if (merged.length !== state.sent.length) {
+    set({ sent: merged });
+    void writeSent();
+  }
 }
 
 /** Tests only. */

@@ -14,6 +14,7 @@ import {
   type Doc,
   type Item,
 } from './model';
+import { parseSent } from './sends';
 
 const APP = 'plainbill';
 const VERSION = 1;
@@ -22,12 +23,14 @@ export const NOT_BACKUP = 'This is not a Plainbill backup file.';
 export const NEWER = 'This backup was made by a newer Plainbill. Update the app first.';
 
 /** [logo] is the logo picture as base64, or null. */
-export function exportBackup(data: Data, logo: string | null, now = Date.now()): string {
+export function exportBackup(data: Data, logo: string | null, now = Date.now(), sent: readonly string[] = []): string {
   const b = data.business;
   return JSON.stringify({
     app: APP,
     version: VERSION,
     madeAt: now,
+    // Invoices already counted on the free plan ("2026-11:INV-0004"): resending them stays free after a restore.
+    sent,
     business: {
       name: b.name,
       address: b.address,
@@ -71,7 +74,7 @@ export function exportBackup(data: Data, logo: string | null, now = Date.now()):
   });
 }
 
-export type Contents = { data: Data; logo: string | null; summary: string };
+export type Contents = { data: Data; logo: string | null; summary: string; sent: string[] };
 
 class Damaged extends Error {}
 
@@ -227,7 +230,9 @@ function parse(o: Obj): Contents {
 
   const inv = docs.filter(d => d.kind === 'INV').length;
   const summary = `${inv} invoices, ${docs.length - inv} estimates, ${clients.length} clients`;
-  return { data: { business, clients, docs, items }, logo, summary };
+  // Older and Android backups have no list: nothing is counted from them.
+  const sent = Array.isArray(o.sent) ? parseSent(JSON.stringify(o.sent)) : [];
+  return { data: { business, clients, docs, items }, logo, summary, sent };
 }
 
 /** Replaces everything with the backup. Numbers this phone already handed out are never issued again. */

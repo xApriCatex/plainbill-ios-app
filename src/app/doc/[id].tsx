@@ -112,8 +112,6 @@ export default function DocScreen() {
     } else if (r.result === 'sent') {
       haptic.done();
       touch();
-      // A draft that has gone to the client is sent; the client's details are kept as they were on it.
-      if (getState().data.docs.find(d => d.id === id)?.status === 'DRAFT') store.setStatus(id, 'SENT');
     }
   };
 
@@ -349,7 +347,7 @@ function LineRow({
 }) {
   const one = useBigText() ? undefined : 1;
   const c = useColors();
-  const offers = useMemo(() => (focused ? suggestions(getState().data, typed, item.id) : []), [focused, typed, item.id]);
+  const offers = useMemo(() => (focused ? suggestions(getState().data, typed, item.id, 4, currency) : []), [focused, typed, item.id, currency]);
   return (
     <View style={[styles.card, styles.line, { backgroundColor: c.card, borderColor: c.line }]}>
       <View style={styles.lineTop}>

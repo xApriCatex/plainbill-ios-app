@@ -5,7 +5,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { format } from '@/lib/money';
-import { docTotals, overdue, shownClient, showDay, statusWord, type Kind } from '@/lib/model';
+import { docTotals, overdue, shownClient, showDay, statusWord, linesByDoc, type Kind } from '@/lib/model';
 import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
@@ -39,10 +39,11 @@ export default function Home() {
 
   const rows = useMemo(() => {
     if (tab === 'CLIENTS') return [];
+    const byDoc = linesByDoc(items);
     return docs
       .filter(d => d.kind === tab)
       .sort((a, b) => b.issueDay - a.issueDay || b.id - a.id)
-      .map(d => ({ doc: d, who: shownClient(d, clients)?.name.trim() ?? '', total: docTotals(d, items).total }));
+      .map(d => ({ doc: d, who: shownClient(d, clients)?.name.trim() ?? '', total: docTotals(d, byDoc.get(d.id) ?? []).total }));
   }, [tab, docs, items, clients]);
 
   const people = useMemo(

@@ -7,7 +7,7 @@ import { cacheText, logoBase64, logoDataUri } from './files';
 import { isoDay } from './model';
 import { fileName, pdfHtml, shareTitle } from './pdf';
 import { pdfFile, shareFile } from './share';
-import { canSend, countSend, flush, getState, reloadSentIfNeeded } from './store';
+import { canSend, countSend, flush, getState, reloadSentIfNeeded, setStatus } from './store';
 
 export type Outcome = { result: 'sent' | 'closed' | 'limit' | 'failed'; message?: string };
 
@@ -49,6 +49,10 @@ async function sendOne(docId: number, unlimited: boolean): Promise<Outcome> {
     if (!shared) return { result: 'closed' };
     sentThisSession.add(docId);
     if (doc.kind === 'INV' && !unlimited) countSend(doc.number);
+    // A draft that has gone to the client is sent (its client details are kept as they were), written at once so
+    // the app being closed straight after cannot leave it a draft.
+    if (getState().data.docs.find(d => d.id === docId)?.status === 'DRAFT') setStatus(docId, 'SENT');
+    void flush();
     return { result: 'sent' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The PDF could not be made.') };
@@ -60,7 +64,7 @@ export async function sendBackup(): Promise<Outcome> {
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save your latest changes, so no backup was made. Free up some space and try again.' };
     const data = getState().data;
     const name = `Plainbill backup ${isoDay(getState().today)}.json`;
-    const uri = cacheText(name, exportBackup(data, await logoBase64(data.business.logo)));
+    const uri = cacheText(name, exportBackup(data, await logoBase64(data.business.logo), Date.now(), getState().sent));
     return { result: (await shareFile(uri, name, 'Plainbill backup')) ? 'sent' : 'closed' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The backup file could not be made.') };

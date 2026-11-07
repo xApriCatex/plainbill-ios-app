@@ -34,12 +34,14 @@ it('a past price is only offered on a document in the same money', () => {
 
 it('a backup carries the invoices already counted, and old or Android backups carry none', () => {
   const d = ops.newDoc(fresh(), 'INV', today).data;
-  const c = readBackup(exportBackup(d, null, 1, ['2026-11:INV-0001', 'junk']));
+  const c = readBackup(exportBackup(d, null, 1, ['2026-11:INV-0001']));
   expect(c.sent).toEqual(['2026-11:INV-0001']);
+  // A damaged list refuses the whole file (rule 40p), never drops entries in silence.
+  expect(() => readBackup(exportBackup(d, null, 1, ['2026-11:INV-0001', 'junk']))).toThrow(/damaged/);
   const old = JSON.parse(exportBackup(d, null, 1));
   delete old.sent;
   expect(readBackup(JSON.stringify(old)).sent).toEqual([]);
-  expect(readBackup(JSON.stringify({ ...old, sent: 'nonsense' })).sent).toEqual([]);
+  expect(() => readBackup(JSON.stringify({ ...old, sent: 'nonsense' }))).toThrow(/damaged/);
 });
 
 it('a backup holds every field of every row, not just the right counts', () => {

@@ -212,7 +212,7 @@ describe('backups that are wrong', () => {
   const good = () => JSON.parse(exportBackup(withInvoice().data, null));
 
   it('refuses files that are not backups, or from a newer app', () => {
-    expect(() => readBackup('')).toThrow(NOT_BACKUP);
+    expect(() => readBackup('')).toThrow(/empty/);
     expect(() => readBackup('[]')).toThrow(NOT_BACKUP);
     expect(() => readBackup('{"app":"other","version":1}')).toThrow(NOT_BACKUP);
     expect(() => readBackup(JSON.stringify({ ...good(), version: 99 }))).toThrow(NEWER);

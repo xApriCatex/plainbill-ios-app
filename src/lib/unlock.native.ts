@@ -44,6 +44,7 @@ export function isUnlimited() {
 }
 
 function grant() {
+  changes++;
   set({ status: 'owned', busy: false, error: null });
   writeSecret(CACHE_KEY, '1');
 }
@@ -63,20 +64,23 @@ async function owns(): Promise<boolean | null> {
   }
 }
 
-// Bumped on every purchase event, so an ownership check that started earlier cannot undo a fresh purchase.
-let purchases = 0;
+// Bumped by every paid-access change and every new check (purchase, restore, refresh, the cached answer), so an
+// answer from a check that started earlier is dropped: a late "not owned" never undoes a newer "owned"
+// (APP-CHECKLIST rule 41b).
+let changes = 0;
 
 export async function refresh() {
-  const seen = purchases;
+  const seen = ++changes;
   if (!(await connect())) {
     if (state.status === 'checking') set({ status: 'free' });
     return;
   }
   const yes = await owns();
-  if (seen !== purchases) return;
+  if (seen !== changes) return;
   if (yes) grant();
   else if (yes === false && state.status === 'owned') {
     // A refund or revoked family share removes it from the list: only then do we lock again.
+    changes++;
     set({ status: 'free' });
     writeSecret(CACHE_KEY, '0');
   } else if (state.status === 'checking') set({ status: 'free' });
@@ -94,7 +98,6 @@ function listen(kit: typeof IAP) {
   });
   kit.purchaseUpdatedListener(async p => {
     if (p.productId !== SKU) return;
-    purchases++;
     grant();
     try {
       await kit.finishTransaction({ purchase: p, isConsumable: false });
@@ -129,7 +132,9 @@ let startedOnce = false;
 export async function startUnlock() {
   if (startedOnce) return;
   startedOnce = true;
-  if ((await readSecret(CACHE_KEY)) === '1') set({ status: 'owned' });
+  const seen = changes;
+  // The remembered answer only fills the gap before the first check; anything newer wins.
+  if ((await readSecret(CACHE_KEY)) === '1' && seen === changes) set({ status: 'owned' });
   await refresh();
   await loadPrice();
 }
@@ -179,6 +184,7 @@ export function restore(): Promise<RestoreResult> {
 async function doRestore(): Promise<RestoreResult> {
   set({ busy: true, error: null });
   try {
+    const seen = ++changes;
     if (!(await connect()) || !iap) return 'failed';
     let synced = true;
     try {
@@ -187,6 +193,8 @@ async function doRestore(): Promise<RestoreResult> {
       synced = false;
     }
     const yes = await owns();
+    // A newer change (a purchase, a refund seen by a later check) came in meanwhile: report it, change nothing.
+    if (seen !== changes) return isUnlimited() ? 'restored' : yes === false && synced ? 'none' : 'failed';
     if (yes) {
       grant();
       return 'restored';

@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { Platform, Pressable, StyleSheet, Text } from 'react-native';
 
 import type { Status } from '@/lib/model';
+import * as ops from '@/lib/ops';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
 
@@ -63,9 +64,14 @@ export function DocMenu({ id }: { id: number }) {
       const next = store.duplicate(id);
       if (next != null) router.replace({ pathname: '/doc/[id]', params: { id: String(next) } });
     } else if (pick === 'Delete') {
-      const yes = await confirm(`Delete ${doc.number}?`, 'This removes it from the phone. It cannot be undone.', 'Delete', true, 'Keep');
-      if (!yes) return;
-      store.deleteDoc(id);
+      // Asked about the document as it is now, and deleted only if it is still that way when the answer comes.
+      for (;;) {
+        const now = store.getState().data.docs.find(d => d.id === id);
+        if (!now) return;
+        const yes = await confirm(`Delete ${now.number}?`, ops.deleteQuestion(now), 'Delete', true, 'Keep');
+        if (!yes) return;
+        if (store.deleteDoc(id, now.status)) break;
+      }
       haptic.decide();
       if (router.canGoBack()) router.back();
       else router.replace('/');

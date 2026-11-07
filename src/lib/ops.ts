@@ -155,6 +155,21 @@ export function deleteDoc(data: Data, docId: number): Data {
   };
 }
 
+/** What the Delete question says. A sent or paid document is a record of business done, so the question says so. */
+export function deleteQuestion(d: Pick<Doc, 'number' | 'status'>): string {
+  const sure = 'This removes it from the phone and the spreadsheet. It cannot be undone.';
+  if (d.status === 'PAID') return `${d.number} is marked paid. ${sure}`;
+  if (d.status === 'SENT') return `${d.number} has been sent. ${sure}`;
+  return 'This removes it from the phone. It cannot be undone.';
+}
+
+/** Deletes it only if it is still as it was when the person said yes (APP-CHECKLIST rule 41c): a document that was
+ *  sent or marked paid while the question was open is left alone, so the question can be asked again. */
+export function deleteDocIfStill(data: Data, docId: number, seen: Doc['status']): Data {
+  const d = data.docs.find(x => x.id === docId);
+  return d && d.status === seen ? deleteDoc(data, docId) : data;
+}
+
 /** A new document left before anything was put in it is thrown away. */
 export function dropIfEmpty(data: Data, docId: number): Data {
   const d = data.docs.find(x => x.id === docId);

@@ -11,9 +11,13 @@ let mockSecretReads: 'ok' | 'broken' = 'ok';
 let mockSecretWrites: 'ok' | 'broken' = 'ok';
 const mockFiles: Record<string, string> = {};
 let mockWriteFails = false;
+let mockReadFails = false;
 
 jest.mock('../storage', () => ({
-  readText: async (n: string) => (n in mockFiles ? mockFiles[n] : null),
+  readText: async (n: string) => {
+    if (mockReadFails) throw new Error('busy');
+    return n in mockFiles ? mockFiles[n] : null;
+  },
   writeText: async (n: string, t: string) => {
     if (mockWriteFails) throw new Error('full');
     mockFiles[n] = t;
@@ -33,7 +37,14 @@ jest.mock('../files', () => ({
   cacheText: (n: string) => n,
 }));
 let mockShared = true;
-jest.mock('../share', () => ({ pdfFile: async () => 'file.pdf', shareFile: async () => mockShared }));
+let mockFullAfterShare = false;
+jest.mock('../share', () => ({
+  pdfFile: async () => 'file.pdf',
+  shareFile: async () => {
+    if (mockFullAfterShare) mockWriteFails = true;
+    return mockShared;
+  },
+}));
 jest.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US' }] }));
 
 function clear(o: Record<string, string>) {
@@ -243,6 +254,8 @@ function freshStore() {
   jest.resetModules();
   clear(mockFiles);
   mockWriteFails = false;
+  mockReadFails = false;
+  mockFullAfterShare = false;
   return require('../store') as typeof import('../store');
 }
 
@@ -473,5 +486,122 @@ describe('the file on the phone', () => {
 
   it('no file at all reads as a fresh start', async () => {
     expect(await load().readText('book.json')).toBeNull();
+  });
+});
+
+// ---------- APP-CHECKLIST rules 41a-41d ----------
+describe('41a: a failed read is not "no file yet"', () => {
+  it('a read error locks saving, so typing never writes an empty book over the saved one', async () => {
+    const store = freshStore();
+    mockFiles['plainbill.json'] = JSON.stringify({ v: 1, docs: [], items: [], clients: [{ id: 1, name: 'Kept' }] });
+    mockReadFails = true;
+    await store.init();
+    expect(store.getState().loadFailed).toBe(true);
+    const id = store.createDoc('INV');
+    store.editDoc(id, { notes: 'typed after the read failed' });
+    expect(await store.flush()).toBe(false);
+    expect(mockFiles['plainbill.json']).toContain('Kept');
+    expect(mockFiles['plainbill.json']).not.toContain('typed after');
+  });
+
+  it('the browser preview: storage it cannot reach throws or answers "unknown", never "empty"', async () => {
+    const web = require('../storage.ts') as typeof import('../storage');
+    expect(typeof (globalThis as { localStorage?: unknown }).localStorage).toBe('undefined');
+    await expect(web.readText('plainbill.json')).rejects.toThrow();
+    await expect(web.writeText('plainbill.json', '{}')).rejects.toThrow();
+    expect(await web.readSecret('sent')).toBeUndefined();
+    expect(await web.writeSecret('sent', '[]')).toBe(false);
+  });
+});
+
+describe('41b: a late check never undoes a newer answer', () => {
+  it('a slow "not owned" check that started before a restore found it leaves Unlimited on', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    kit.owned = 'hang';
+    const slow = u.refresh();
+    await tick();
+    const release = kit.release!;
+    kit.owned = true;
+    expect(await u.restore()).toBe('restored');
+    release();
+    await slow;
+    expect(u.isUnlimited()).toBe(true);
+    expect(mockSecrets.unlimited).toBe('1');
+  });
+
+  it('a slow restore that started before a purchase reports it and does not overwrite it', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    kit.owned = 'hang';
+    const r = u.restore();
+    await tick();
+    await tick();
+    kit.onPurchase!({ productId: 'app.plainbill.unlimited' });
+    kit.release!();
+    expect(await r).toBe('restored');
+    expect(u.isUnlimited()).toBe(true);
+  });
+
+  it('a refund seen by a newer check is not undone by the cached "owned" read at start', async () => {
+    const { u } = freshUnlock('1');
+    kit.owned = false;
+    await u.startUnlock();
+    expect(u.isUnlimited()).toBe(false);
+  });
+});
+
+describe('41c: protected documents are re-checked when Delete is answered', () => {
+  it('a document sent or paid while the question was open is not deleted', async () => {
+    const store = freshStore();
+    await store.init();
+    const id = store.createDoc('INV');
+    const asked = store.getState().data.docs.find(d => d.id === id)!.status;
+    store.setStatus(id, 'PAID');
+    expect(store.deleteDoc(id, asked)).toBe(false);
+    expect(store.getState().data.docs.some(d => d.id === id)).toBe(true);
+    expect(store.deleteDoc(id, 'PAID')).toBe(true);
+    expect(store.getState().data.docs.some(d => d.id === id)).toBe(false);
+  });
+
+  it('the question names a paid or sent document as such', () => {
+    const ops = require('../ops') as typeof import('../ops');
+    expect(ops.deleteQuestion({ number: 'INV-0004', status: 'PAID' })).toMatch(/^INV-0004 is marked paid\. .*cannot be undone/);
+    expect(ops.deleteQuestion({ number: 'INV-0004', status: 'SENT' })).toMatch(/^INV-0004 has been sent\./);
+    expect(ops.deleteQuestion({ number: 'INV-0004', status: 'DRAFT' })).toBe('This removes it from the phone. It cannot be undone.');
+  });
+});
+
+describe('41d: a free send is counted only once it is saved', () => {
+  beforeEach(() => {
+    clear(mockSecrets);
+    mockSecretReads = 'ok';
+    mockSecretWrites = 'ok';
+    mockShared = true;
+  });
+
+  it('the phone filling up right after sharing charges nothing', async () => {
+    const store = freshStore();
+    const send = require('../send') as typeof import('../send');
+    await store.init();
+    const id = store.createDoc('INV');
+    store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
+    mockFullAfterShare = true;
+    await send.sendPdf(id, false);
+    await tick();
+    expect(store.getState().sent).toHaveLength(0);
+    expect(mockSecrets.sent).toBeUndefined();
+  });
+
+  it('a send that is saved is counted, once', async () => {
+    const store = freshStore();
+    const send = require('../send') as typeof import('../send');
+    await store.init();
+    const id = store.createDoc('INV');
+    store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
+    expect((await send.sendPdf(id, false)).result).toBe('sent');
+    expect((await send.sendPdf(id, false)).result).toBe('sent');
+    await tick();
+    expect(store.getState().sent).toHaveLength(1);
   });
 });

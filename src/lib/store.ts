@@ -215,7 +215,13 @@ export const setClient = (id: number, clientId: number | null) => commit(ops.set
 export const setIssueDay = (id: number, day: number) => commit(ops.setIssueDay(state.data, id, day));
 export const setDueDay = (id: number, day: number) => commit(ops.setDueDay(state.data, id, day));
 export const setStatus = (id: number, s: Parameters<typeof ops.setStatus>[2]) => commit(ops.setStatus(state.data, id, s));
-export const deleteDoc = (id: number) => commit(ops.deleteDoc(state.data, id));
+/** True when it was deleted; false when it changed (sent, paid) after the person was asked, so nothing was. */
+export function deleteDoc(id: number, seen: Parameters<typeof ops.deleteDocIfStill>[2]): boolean {
+  const before = state.data;
+  const next = ops.deleteDocIfStill(before, id, seen);
+  commit(next);
+  return next !== before;
+}
 export const dropIfEmpty = (id: number) => commit(ops.dropIfEmpty(state.data, id));
 
 export function addItem(docId: number, fill?: Parameters<typeof ops.addItem>[2]): number {

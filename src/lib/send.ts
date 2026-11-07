@@ -48,11 +48,12 @@ async function sendOne(docId: number, unlimited: boolean): Promise<Outcome> {
     const shared = await shareFile(uri, fileName(doc, data.business.name), shareTitle(doc, data.business.name));
     if (!shared) return { result: 'closed' };
     sentThisSession.add(docId);
-    if (doc.kind === 'INV' && !unlimited) countSend(doc.number);
     // A draft that has gone to the client is sent (its client details are kept as they were), written at once so
     // the app being closed straight after cannot leave it a draft.
     if (getState().data.docs.find(d => d.id === docId)?.status === 'DRAFT') setStatus(docId, 'SENT');
-    void flush();
+    // The free send is counted only once the send it pays for is on the phone; a failed save charges nothing
+    // (APP-CHECKLIST rule 41d).
+    if ((await flush()) && doc.kind === 'INV' && !unlimited) countSend(doc.number);
     return { result: 'sent' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The PDF could not be made.') };

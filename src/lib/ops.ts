@@ -63,7 +63,7 @@ export function newDoc(data: Data, kind: Kind, today: number, now = Date.now()):
 /** Copies an estimate into a new draft invoice; the estimate stays and is marked turned into an invoice. */
 export function convertToInvoice(data: Data, estimateId: number, today: number, now = Date.now()): { data: Data; id: number } | null {
   const est = data.docs.find(d => d.id === estimateId && d.kind === 'EST');
-  if (!est) return null;
+  if (!est || data.docs.some(d => d.fromEstimateId === est.id)) return null;
   const c = claim(data, 'INV');
   const id = nextId(data.docs);
   const notes = [est.notes, c.data.business.paymentNotes].filter(s => s.trim()).join('\n\n');

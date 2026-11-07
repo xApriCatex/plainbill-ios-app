@@ -1,7 +1,8 @@
 // Browser preview only: the logo is kept as a data: URI in the data itself; shared files become downloads.
 
 export function saveLogo(base64: string, ext: string): string {
-  return `data:${ext === 'jpg' ? 'image/jpeg' : 'image/png'};base64,${base64}`;
+  const types: Record<string, string> = { jpg: 'image/jpeg', heic: 'image/heic', gif: 'image/gif', webp: 'image/webp' };
+  return `data:${types[ext] ?? 'image/png'};base64,${base64}`;
 }
 
 export function deleteLogo(_name: string | null) {}

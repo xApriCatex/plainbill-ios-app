@@ -35,6 +35,8 @@ export function DocMenu({ id }: { id: number }) {
   const c = useColors();
   const router = useRouter();
   const doc = useStore(s => s.data.docs.find(d => d.id === id));
+  // An estimate already turned into an invoice offers that invoice, never a second copy (even if marked draft again).
+  const made = useStore(s => s.data.docs.find(d => d.kind === 'INV' && d.fromEstimateId === id));
   if (!doc) return null;
   const est = doc.kind === 'EST';
 
@@ -42,7 +44,7 @@ export function DocMenu({ id }: { id: number }) {
     const statuses: Status[] = (est ? (['DRAFT', 'SENT'] as const) : (['DRAFT', 'SENT', 'PAID'] as const)).filter(s => s !== doc.status);
     const options = [
       ...statuses.map(s => `Mark ${WORD[s]}`),
-      ...(est && doc.status !== 'CONVERTED' ? ['Turn into invoice'] : []),
+      ...(est ? [made ? `Open ${made.number}` : 'Turn into invoice'] : []),
       'Duplicate',
       'Delete',
     ];
@@ -55,6 +57,8 @@ export function DocMenu({ id }: { id: number }) {
     } else if (pick === 'Turn into invoice') {
       const next = store.convertToInvoice(id);
       if (next != null) router.replace({ pathname: '/doc/[id]', params: { id: String(next) } });
+    } else if (made && pick === `Open ${made.number}`) {
+      router.push({ pathname: '/doc/[id]', params: { id: String(made.id) } });
     } else if (pick === 'Duplicate') {
       const next = store.duplicate(id);
       if (next != null) router.replace({ pathname: '/doc/[id]', params: { id: String(next) } });

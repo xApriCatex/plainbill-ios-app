@@ -273,18 +273,30 @@ export function readBackupText(text: string): Contents {
   return readBackup(text);
 }
 
+/** The picture type of a logo from a backup, read from its first bytes (backups from other phones may hold any). */
+export function pictureType(base64: string): string {
+  if (base64.startsWith('/9j/')) return 'jpg';
+  if (base64.startsWith('R0lGOD')) return 'gif';
+  if (base64.startsWith('UklGR')) return 'webp';
+  if (/^AAAA.{1,3}ZnR5cGhlaW|^AAAA.{1,3}ZnR5cG1pZjE|^AAAA.{1,3}ZnR5cGhlaX/.test(base64)) return 'heic';
+  return 'png';
+}
+
 /** Replaces everything on the phone with the backup in one step. Throws (and changes nothing) when it cannot. */
 export async function restore(c: Contents): Promise<void> {
   const old = state.data.business.logo;
-  const ext = c.logo?.startsWith('/9j/') ? 'jpg' : 'png';
+  const ext = c.logo ? pictureType(c.logo) : 'png';
   const logo = c.logo ? saveLogo(c.logo, ext) : null;
   const before = state.data;
   const wasFailed = state.loadFailed;
+  const wasSaveFailed = state.saveFailed;
   set({ data: restored(state.data, c, logo), loadFailed: false, era: state.era + 1 });
   if (!(await flush())) {
     // Could not write it: put things back as they were, and leave the old file alone.
-    set({ data: before, loadFailed: wasFailed });
+    set({ data: before, loadFailed: wasFailed, saveFailed: wasSaveFailed });
     if (logo) deleteLogo(logo);
+    // What was there before is written again, so the save banner shows only if the phone still holds unsaved work.
+    if (!wasFailed) void saveNow();
     throw new Error('The phone could not save the restored data. Free up some space and try again.');
   }
   if (old && old !== logo) deleteLogo(old);

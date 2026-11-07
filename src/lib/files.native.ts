@@ -34,7 +34,8 @@ export async function logoBase64(name: string | null): Promise<string | null> {
 
 export function mimeOf(name: string): string {
   const ext = name.split('.').pop()?.toLowerCase();
-  return ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'heic' ? 'image/heic' : 'image/png';
+  const types: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', heic: 'image/heic', gif: 'image/gif', webp: 'image/webp' };
+  return (ext && types[ext]) || 'image/png';
 }
 
 /** A data: URI of the logo, for the PDF (printing cannot read files from the page). */

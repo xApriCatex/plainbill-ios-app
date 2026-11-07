@@ -22,6 +22,7 @@ import { SaveNote } from '@/ui/SaveNote';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
 import { est } from '@/lib/words';
+import { afterSend } from '@/lib/rate';
 
 const MARK = decimalMark();
 const showMoney = (n: number) => editText(plainCents(n), MARK);
@@ -114,6 +115,7 @@ export default function DocScreen() {
     } else if (r.result === 'sent') {
       haptic.done();
       touch();
+      void afterSend();
     }
   };
 

@@ -312,3 +312,17 @@ describe('review round 1', () => {
     expect(m.format(1234, 'USD', 'en-US')).toBe('$12.34');
   });
 });
+
+describe('rule 41k: a restore applies the editor date rules', () => {
+  const good = () => JSON.parse(exportBackup(withInvoice().data, null));
+  it('refuses an invoice due before it was issued, which the editor never allows (and launch would then call damage)', () => {
+    const early = good();
+    early.docs[0].dueDay = early.docs[0].issueDay - 1;
+    expect(() => readBackup(JSON.stringify(early))).toThrow(/out of range/);
+  });
+  it('still takes one due on the day it was issued', () => {
+    const same = good();
+    same.docs[0].dueDay = same.docs[0].issueDay;
+    expect(() => readBackup(JSON.stringify(same))).not.toThrow();
+  });
+});

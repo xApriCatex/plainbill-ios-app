@@ -224,7 +224,8 @@ function parse(o: Obj): Contents {
     clientIds.size === clients.length &&
     new Set(items.map(i => i.id)).size === items.length &&
     [...docs, ...clients, ...items].every(r => r.id > 0) &&
-    docs.every(d => inDays(d.issueDay) && (d.dueDay == null || inDays(d.dueDay)) && inBp(d.taxBp) && inBp(d.discountBp)) &&
+    // rule 41k: the same date rule as the editor, which never lets a due date fall before the issue date
+    docs.every(d => inDays(d.issueDay) && (d.dueDay == null || (inDays(d.dueDay) && d.dueDay >= d.issueDay)) && inBp(d.taxBp) && inBp(d.discountBp)) &&
     items.every(i => i.qtyMilli >= 0 && i.qtyMilli <= MAX_MILLI && Math.abs(i.unitCents) <= MAX_CENTS) &&
     inBp(business.defaultTaxBp) &&
     business.lastInvoiceNo >= 0 &&

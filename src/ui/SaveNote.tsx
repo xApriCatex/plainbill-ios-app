@@ -1,6 +1,7 @@
 // The line under every editing screen. "Saved" is said only while saves are reaching the phone; a failed write (a
 // full phone) or a data file that could not be read says so instead (APP-CHECKLIST rule 40q).
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect } from 'react';
+import { AccessibilityInfo, Platform, StyleSheet, Text, View } from 'react-native';
 
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
@@ -12,14 +13,24 @@ export const NOT_SAVING = 'Changes are NOT being saved: the phone could not writ
 export const LOCKED =
   'Changes are NOT being saved: Plainbill could not read its saved data and is leaving that file untouched. Restore a backup in My business.';
 
+// Rule 41l: VoiceOver does not notice a warning that appears, so it is spoken once when it first shows. Screens stacked
+// under the current one have their own SaveNote, so the last warning spoken is kept here and not repeated.
+let spoken: string | null = null;
+
 export function SaveNote({ ok }: { ok: string }) {
   const c = useColors();
   const saveFailed = useStore(s => s.saveFailed);
   const loadFailed = useStore(s => s.loadFailed);
+  const warning = loadFailed ? LOCKED : saveFailed ? NOT_SAVING : null;
+  useEffect(() => {
+    if (warning === spoken) return;
+    spoken = warning;
+    if (warning && Platform.OS !== 'android') AccessibilityInfo.announceForAccessibility(warning);
+  }, [warning]);
   if (!saveFailed && !loadFailed) return <Text style={[styles.small, { color: c.muted }]}>{ok}</Text>;
   return (
     <View style={[styles.warn, { backgroundColor: c.banner }]}>
-      <Text style={[styles.body, { color: c.text }]}>{loadFailed ? LOCKED : NOT_SAVING}</Text>
+      <Text style={[styles.body, { color: c.text }]}>{warning}</Text>
       {!loadFailed && <Button label="Try again" kind="secondary" onPress={() => void store.retrySave()} />}
     </View>
   );

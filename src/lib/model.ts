@@ -1,5 +1,6 @@
 // The data, in the same shape as Android Plainbill's backup file, so a backup moves between the two apps.
 import { totals, type Totals } from './money';
+import { Est } from './words';
 
 export type Kind = 'INV' | 'EST';
 export type Status = 'DRAFT' | 'SENT' | 'PAID' | 'CONVERTED';
@@ -130,7 +131,7 @@ export function nextNumber(kind: Kind, docs: readonly Doc[], lastIssued: number)
 // ---- reading a document ----
 
 export function title(kind: Kind): string {
-  return kind === 'INV' ? 'Invoice' : 'Estimate';
+  return kind === 'INV' ? 'Invoice' : Est;
 }
 
 export function itemsOf(items: readonly Item[], docId: number): Item[] {

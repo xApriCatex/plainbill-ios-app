@@ -2,6 +2,7 @@
 // logo and business top left, title and numbers top right, the client, the lines, the totals, the notes.
 import { format, lineTotal, plainBp, plainMilli } from './money';
 import { blankLine, docTotals, itemsOf, shownClient, showDay, type Data, type Doc } from './model';
+import { Est } from './words';
 
 export const PAGE = { width: 595, height: 842 }; // A4 in points
 
@@ -16,7 +17,7 @@ function text(s: string): string {
 
 /** "Invoice INV-0001 Acme Plumbing": the share subject and the file name. */
 export function shareTitle(doc: Doc, businessName: string): string {
-  return [doc.kind === 'INV' ? 'Invoice' : 'Estimate', doc.number, businessName.trim()].filter(Boolean).join(' ');
+  return [doc.kind === 'INV' ? 'Invoice' : Est, doc.number, businessName.trim()].filter(Boolean).join(' ');
 }
 
 /** A file name the share sheet and mail apps accept. */
@@ -103,7 +104,7 @@ export function pdfHtml(data: Data, docId: number, logoUri: string | null, local
       ${from ? `<div class="grey">${from}</div>` : ''}
     </div>
     <div class="head">
-      <div class="title">${inv ? 'INVOICE' : 'ESTIMATE'}</div>
+      <div class="title">${inv ? 'INVOICE' : Est.toUpperCase()}</div>
       <table class="meta" align="right">
         <tr><td>No.</td><td>${esc(doc.number)}</td></tr>
         <tr><td>Date</td><td>${esc(showDay(doc.issueDay, locale))}</td></tr>

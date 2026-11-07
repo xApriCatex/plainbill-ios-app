@@ -15,6 +15,7 @@ import {
   type Item,
 } from './model';
 import { parseSent } from './sends';
+import { Est, est } from './words';
 
 const APP = 'plainbill';
 const VERSION = 1;
@@ -235,7 +236,7 @@ function parse(o: Obj): Contents {
   if (!ok) damaged('some values are out of range');
 
   const inv = docs.filter(d => d.kind === 'INV').length;
-  const summary = `${inv} invoices, ${docs.length - inv} estimates, ${clients.length} clients`;
+  const summary = `${inv} invoices, ${docs.length - inv} ${est}s, ${clients.length} clients`;
   // Older and Android backups have no list: nothing is counted from them. A list that is there must read whole.
   if (o.sent !== undefined && !Array.isArray(o.sent)) damaged('the counted invoices are unreadable');
   const sent = Array.isArray(o.sent) ? parseSent(JSON.stringify(o.sent)) : [];
@@ -277,7 +278,7 @@ export function csv(data: Data): string {
     .map(d => {
       const t = totals(itemsOf(data.items, d.id), d.discountBp, d.taxBp);
       return [
-        d.kind === 'EST' ? 'Estimate' : 'Invoice',
+        d.kind === 'EST' ? Est : 'Invoice',
         d.number,
         d.status.toLowerCase(),
         shownClient(d, data.clients)?.name ?? '',

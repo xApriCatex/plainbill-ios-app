@@ -21,6 +21,7 @@ import { Icon } from '@/ui/Icon';
 import { SaveNote } from '@/ui/SaveNote';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
+import { est } from '@/lib/words';
 
 const MARK = decimalMark();
 const showMoney = (n: number) => editText(plainCents(n), MARK);
@@ -127,7 +128,7 @@ export default function DocScreen() {
           <Text style={[styles.status, { color: late ? c.toss : doc.status === 'PAID' ? c.keep : c.muted }]}>
             {late ? 'Overdue' : statusWord(doc)}
           </Text>
-          {from && <Text style={[styles.small, { color: c.muted }]}>From estimate {from.number}</Text>}
+          {from && <Text style={[styles.small, { color: c.muted }]}>From {est} {from.number}</Text>}
         </View>
 
         <Pressable

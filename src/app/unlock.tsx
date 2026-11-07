@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showDay, dayOf } from '@/lib/model';
 import { FREE_PER_MONTH, refillDate } from '@/lib/sends';
 import { useStore } from '@/lib/store';
+import { Est } from '@/lib/words';
 import { buy, clearError, loadPrice, PRIVACY, restore, type RestoreResult, useUnlock } from '@/lib/unlock';
 import { Button } from '@/ui/Button';
 import { Icon } from '@/ui/Icon';
@@ -39,7 +40,7 @@ export default function Unlock() {
   const lines: [string, string][] = [
     ['Send as many invoices as you like', `No monthly limit of ${FREE_PER_MONTH}.`],
     ['Pay once, keep it', 'No subscription. Restore it on any iPhone signed in to the same Apple Account.'],
-    ['Everything else stays free', 'Estimates, backups, the spreadsheet export and everything you have made, either way.'],
+    ['Everything else stays free', `${Est}s, backups, the spreadsheet export and everything you have made, either way.`],
   ];
 
   return (

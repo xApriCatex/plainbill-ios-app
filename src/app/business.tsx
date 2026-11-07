@@ -14,6 +14,7 @@ import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import { sendBackup, sendCsv } from '@/lib/send';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
+import { Est } from '@/lib/words';
 import { PRIVACY, restore as restorePurchase, SITE, useUnlock } from '@/lib/unlock';
 import { confirm, notify } from '@/ui/ask';
 import { Button } from '@/ui/Button';
@@ -200,7 +201,7 @@ export default function BusinessScreen() {
       <Text style={[styles.body, { color: c.muted }]}>
         {unlimited
           ? 'Unlimited is on. Thank you for supporting Plainbill.'
-          : `Free: ${Math.min(sentThisMonth, FREE_PER_MONTH)} of ${FREE_PER_MONTH} invoices sent this month. Estimates are always unlimited.`}
+          : `Free: ${Math.min(sentThisMonth, FREE_PER_MONTH)} of ${FREE_PER_MONTH} invoices sent this month. ${Est}s are always unlimited.`}
       </Text>
       {!unlimited && <Button label="Get Unlimited" onPress={() => router.push('/unlock')} />}
       <Button label="Restore purchase" kind="plain" busy={busy === 'purchase'} disabled={buying} onPress={restoreBought} />

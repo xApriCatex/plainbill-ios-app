@@ -15,11 +15,12 @@ import { useUnlock } from '@/lib/unlock';
 import { Button } from '@/ui/Button';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
+import { Est, est, usesQuote } from '@/lib/words';
 
 type Tab = 'INV' | 'EST' | 'CLIENTS';
 const TABS: [Tab, string][] = [
   ['INV', 'Invoices'],
-  ['EST', 'Estimates'],
+  ['EST', `${Est}s`],
   ['CLIENTS', 'Clients'],
 ];
 
@@ -112,7 +113,7 @@ export default function Home() {
       )}
       {tab === 'INV' && !unlimited && (
         <Text style={[styles.quota, { color: c.muted }]}>
-          {Math.min(sentThisMonth, FREE_PER_MONTH)} of {FREE_PER_MONTH} free invoices sent this month. Estimates are always free.
+          {Math.min(sentThisMonth, FREE_PER_MONTH)} of {FREE_PER_MONTH} free invoices sent this month. {Est}s are always free.
         </Text>
       )}
     </View>
@@ -125,7 +126,7 @@ export default function Home() {
         : tab === 'INV'
           ? 'No invoices yet. Tap New invoice to write your first one.'
           : tab === 'EST'
-            ? 'No estimates yet. An estimate turns into an invoice with one tap when the job is done.'
+            ? `No ${est}s yet. ${usesQuote ? 'A' : 'An'} ${est} turns into an invoice with one tap when the job is done.`
             : 'No clients yet. Clients you add are kept for every new document.'}
     </Text>
   );
@@ -200,7 +201,7 @@ export default function Home() {
       )}
       <View style={[styles.bar, { paddingBottom: 12 + insets.bottom, backgroundColor: c.bg }]}>
         <Button
-          label={tab === 'INV' ? 'New invoice' : tab === 'EST' ? 'New estimate' : 'New client'}
+          label={tab === 'INV' ? 'New invoice' : tab === 'EST' ? `New ${est}` : 'New client'}
           disabled={!ready || loadFailed}
           onPress={create}
         />

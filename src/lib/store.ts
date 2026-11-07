@@ -4,6 +4,7 @@ import { getLocales } from 'expo-localization';
 import { AppState } from 'react-native';
 
 import { readBackup, restored, type Contents } from './backup';
+import { DAMAGED_COPY, repairData } from './repair';
 import { deleteLogo, saveLogo } from './files';
 import { dayOf, emptyBusiness, type Data, type Kind } from './model';
 import * as ops from './ops';
@@ -23,6 +24,8 @@ export type State = {
   loadFailed: boolean;
   /** The last save failed (a full phone, say). Kept in memory and tried again on the next change or return. */
   saveFailed: boolean;
+  /** How many damaged records were repaired or left out when the data file was read (rule 41); 0 for none. */
+  repaired: number;
   /** Goes up on every restore, so screens opened before it know their document may be gone. */
   era: number;
 };
@@ -49,6 +52,7 @@ let state: State = {
   sent: [],
   loadFailed: false,
   saveFailed: false,
+  repaired: 0,
   era: 0,
 };
 const listeners = new Set<() => void>();
@@ -114,6 +118,11 @@ export async function flush(): Promise<boolean> {
   return !state.saveFailed && !state.loadFailed;
 }
 
+/** The home screen notice about repaired records has been read. */
+export function dismissRepaired() {
+  set({ repaired: 0 });
+}
+
 export function retrySave() {
   return saveNow();
 }
@@ -138,16 +147,19 @@ export async function init() {
   // An empty file is not a fresh start: it fails to parse and locks saving like any damaged file.
   if (raw !== null) {
     try {
-      const d = JSON.parse(raw);
-      if (!d || typeof d !== 'object' || !d.business || !Array.isArray(d.docs)) throw new Error('shape');
-      set({
-        data: {
-          business: { ...emptyBusiness(localCurrency()), ...d.business },
-          clients: Array.isArray(d.clients) ? d.clients : [],
-          docs: d.docs,
-          items: Array.isArray(d.items) ? d.items : [],
-        },
-      });
+      // Read record by record: one damaged record is repaired or left out, never the reason the rest is hidden.
+      const r = repairData(JSON.parse(raw), localCurrency(), dayOf(new Date()));
+      if (!r) throw new Error('shape');
+      if (r.fixed > 0) {
+        // The file as it was is copied aside before anything can be saved over it; if even that fails, nothing is.
+        let kept = true;
+        try {
+          await writeText(DAMAGED_COPY, raw);
+        } catch {
+          kept = false;
+        }
+        set({ data: r.data, repaired: r.fixed, loadFailed: !kept });
+      } else set({ data: r.data });
     } catch {
       set({ loadFailed: true });
     }
@@ -294,10 +306,11 @@ export async function restore(c: Contents): Promise<void> {
   const before = state.data;
   const wasFailed = state.loadFailed;
   const wasSaveFailed = state.saveFailed;
-  set({ data: restored(state.data, c, logo), loadFailed: false, era: state.era + 1 });
+  const wasRepaired = state.repaired;
+  set({ data: restored(state.data, c, logo), loadFailed: false, repaired: 0, era: state.era + 1 });
   if (!(await flush())) {
     // Could not write it: put things back as they were, and leave the old file alone.
-    set({ data: before, loadFailed: wasFailed, saveFailed: wasSaveFailed });
+    set({ data: before, loadFailed: wasFailed, saveFailed: wasSaveFailed, repaired: wasRepaired });
     if (logo) deleteLogo(logo);
     // What was there before is written again, so the save banner shows only if the phone still holds unsaved work.
     if (!wasFailed) void saveNow();
@@ -317,5 +330,5 @@ export function _reset(data?: Data) {
   started = false;
   if (timer) clearTimeout(timer);
   timer = null;
-  state = { ...state, data: data ?? empty(), sent: [], loadFailed: false, saveFailed: false, ready: false, era: 0 };
+  state = { ...state, data: data ?? empty(), sent: [], loadFailed: false, saveFailed: false, repaired: 0, ready: false, era: 0 };
 }

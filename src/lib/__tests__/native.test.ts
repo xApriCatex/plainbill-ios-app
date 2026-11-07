@@ -194,6 +194,39 @@ describe('Unlimited on the phone', () => {
     expect(await u.restore()).toBe('restored');
   });
 
+  // APP-CHECKLIST rule 40z: a buyer whose phone could not reach the App Store at start is unlocked as soon as the app
+  // comes back to the front with the store reachable, with no restart and no tap.
+  it('40z: coming back to the app re-checks a purchase the store could not confirm at start', async () => {
+    const { u } = freshUnlock();
+    const RN = require('react-native') as typeof import('react-native');
+    const back: ((s: string) => void)[] = [];
+    jest.spyOn(RN.AppState, 'addEventListener').mockImplementation(((_e: string, h: (s: string) => void) => {
+      back.push(h);
+      return { remove() {} };
+    }) as never);
+    kit.connects = false;
+    kit.owned = true;
+    await u.startUnlock();
+    expect(u.isUnlimited()).toBe(false);
+    kit.connects = true;
+    back.forEach(h => h('background'));
+    await tick();
+    expect(u.isUnlimited()).toBe(false);
+    back.forEach(h => h('active'));
+    for (let i = 0; i < 5; i++) await tick();
+    expect(u.isUnlimited()).toBe(true);
+    expect(mockSecrets.unlimited).toBe('1');
+  });
+
+  it('40z: a purchase confirmed by the store while the app is open unlocks at once', async () => {
+    const { u, SKU } = freshUnlock();
+    kit.connects = true;
+    await u.startUnlock();
+    expect(u.isUnlimited()).toBe(false);
+    kit.onPurchase!({ productId: SKU });
+    expect(u.isUnlimited()).toBe(true);
+  });
+
   it('the price loads, and a missing store marks it failed', async () => {
     let { u } = freshUnlock();
     await u.startUnlock();

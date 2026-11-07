@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { oncePerBurst } from '@/lib/burst';
 import { format } from '@/lib/money';
 import { docTotals, overdue, shownClient, showDay, statusWord, linesByDoc, type Kind } from '@/lib/model';
+import { repairNote } from '@/lib/repair';
 import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
@@ -30,6 +31,7 @@ export default function Home() {
   const [tab, setTab] = useState<Tab>('INV');
   const ready = useStore(s => s.ready);
   const loadFailed = useStore(s => s.loadFailed);
+  const repaired = useStore(s => s.repaired);
   const docs = useStore(s => s.data.docs);
   const items = useStore(s => s.data.items);
   const clients = useStore(s => s.data.clients);
@@ -89,6 +91,12 @@ export default function Home() {
             Plainbill could not read its saved data, so it is leaving that file untouched and not saving over it. Restore
             a backup in My business, or contact apricate00@gmail.com.
           </Text>
+        </View>
+      )}
+      {repaired > 0 && !loadFailed && (
+        <View style={[styles.banner, { backgroundColor: c.banner, gap: 10 }]}>
+          <Text style={[styles.bannerText, { color: c.text }]}>{repairNote(repaired)}</Text>
+          <Button label="OK" kind="secondary" onPress={store.dismissRepaired} />
         </View>
       )}
       {!named && !loadFailed && (

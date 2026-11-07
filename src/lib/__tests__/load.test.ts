@@ -39,3 +39,29 @@ describe('loading the saved book', () => {
     expect(store.getState().loadFailed).toBe(false);
   });
 });
+
+describe('41: one damaged record at start-up', () => {
+  it('opens everything else, says so, and keeps the file as it was beside the data file', async () => {
+    const book = {
+      v: 1,
+      business: { name: 'Acme', address: '', email: '', phone: '', currency: 'USD', defaultTaxBp: 0, paymentNotes: '', lastInvoiceNo: 2, lastEstimateNo: 0, logo: null },
+      clients: [{ id: 1, name: 'Dana', email: '', phone: '', address: '' }],
+      docs: [
+        { id: 1, kind: 'INV', number: 'INV-0001', clientId: 1, issueDay: 20400, dueDay: 20414, status: 'SENT', taxBp: 0, discountBp: 0, notes: '', fromEstimateId: null, updatedAt: 1, currency: 'USD', snapName: 'Dana', snapEmail: '', snapPhone: '', snapAddress: '' },
+        { id: 2, kind: 'INV', number: 42, status: 'SENT' },
+      ],
+      items: [{ id: 1, docId: 1, position: 1, description: 'Tiling', qtyMilli: 1000, unitCents: 5000 }],
+    };
+    const text = JSON.stringify(book);
+    const { store } = await load(text);
+    const s = store.getState();
+    expect(s.loadFailed).toBe(false);
+    expect(s.repaired).toBe(1);
+    expect(s.data.docs.filter(d => d.number === 'INV-0001')).toHaveLength(1);
+    expect(s.data.items[0]!.description).toBe('Tiling');
+    expect(mockFiles['plainbill.damaged.json']).toBe(text);
+    // Saving works again (load() made a new invoice and flushed), and never reuses a number.
+    const saved = JSON.parse(mockFiles['plainbill.json']!);
+    expect(saved.docs.map((d: { number: string }) => d.number)).toEqual(['INV-0001', 'INV-0003']);
+  });
+});

@@ -5,7 +5,7 @@ import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { logoSrc, readPicked } from '@/lib/files';
@@ -32,6 +32,8 @@ export default function BusinessScreen() {
   const sentThisMonth = useStore(s => sentIn(s.sent, s.month));
   const { unlimited, busy: buying } = useUnlock();
   const [currency, setCurrency] = useState(b.currency);
+  // A restore (or the saved file arriving after this screen opened) changes the business: the box follows it.
+  useEffect(() => setCurrency(b.currency), [b.currency]);
   const [busy, setBusy] = useState<null | 'logo' | 'backup' | 'restore' | 'csv' | 'purchase'>(null);
 
   const edit = (change: Parameters<typeof store.editBusiness>[0]) => store.editBusiness(change);

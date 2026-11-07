@@ -8,6 +8,11 @@ import { docTotals, itemsOf } from '../model';
 import { format } from '../money';
 import { esc, pdfHtml } from '../pdf';
 
+// The UK print is made on a UK phone: Quote and VAT come from the phone's region (src/lib/words.ts).
+jest.mock('expo-localization', () => ({
+  getLocales: () => [process.env.PB_DEMO === 'uk' ? { languageTag: 'en-GB', regionCode: 'GB' } : { languageTag: 'en-US', regionCode: 'US' }],
+}));
+
 // PB_DEMO=uk prints the UK store's demo (demo-backup-uk.json, en-GB) instead.
 const uk = process.env.PB_DEMO === 'uk';
 const demo = path.join(__dirname, `../../../../../../../Apps/Plainbill/store/demo-backup${uk ? '-uk' : ''}.json`);

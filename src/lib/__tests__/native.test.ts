@@ -611,3 +611,220 @@ describe('41d: a free send is counted only once it is saved', () => {
     expect(store.getState().sent).toHaveLength(1);
   });
 });
+
+// ---------- outside review (Codex), five defects ----------
+describe('review 1: a field missing from the file is a repair, never a quiet default', () => {
+  async function savedFile() {
+    const store = freshStore();
+    await store.init();
+    const id = store.createDoc('INV');
+    store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Roof', unitCents: 50000, qtyMilli: 1000 });
+    await store.flush();
+    return JSON.parse(mockFiles['plainbill.json']);
+  }
+  const repair = (raw: unknown) => require('../repair').repairData(raw, 'USD', 20000);
+
+  it('a line with no price is counted and marked for review, not read as 0', async () => {
+    const raw = await savedFile();
+    delete raw.items[0].unitCents;
+    const r = repair(raw);
+    expect(r.fixed).toBeGreaterThan(0);
+    expect(r.data.items[0]).toMatchObject({ description: 'Roof', review: true });
+    const noQty = await savedFile();
+    delete noQty.items[0].qtyMilli;
+    expect(repair(noQty).data.items[0].review).toBe(true);
+  });
+
+  it('a missing list of lines, or a missing text field, is counted', async () => {
+    const raw = await savedFile();
+    delete raw.items;
+    expect(repair(raw).fixed).toBeGreaterThan(0);
+    const raw2 = await savedFile();
+    delete raw2.docs[0].notes;
+    expect(repair(raw2).fixed).toBeGreaterThan(0);
+    const raw3 = await savedFile();
+    delete raw3.business.name;
+    expect(repair(raw3).fixed).toBeGreaterThan(0);
+    // An untouched file counts nothing.
+    expect(repair(await savedFile()).fixed).toBe(0);
+  });
+
+  it('opening such a file keeps the original aside, shows the notice, and the line cannot be sent until fixed', async () => {
+    const raw = await savedFile();
+    delete raw.items[0].unitCents;
+    const text = JSON.stringify(raw);
+    const store = freshStore();
+    mockFiles['plainbill.json'] = text;
+    clear(mockSecrets);
+    mockShared = true;
+    await store.init();
+    expect(mockFiles[require('../repair').DAMAGED_COPY]).toBe(text);
+    expect(store.getState().repaired).toBeGreaterThan(0);
+    const send = require('../send') as typeof import('../send');
+    const doc = store.getState().data.docs[0];
+    const out = await send.sendPdf(doc.id, false);
+    expect(out.result).toBe('failed');
+    expect(out.message).toMatch(/lost its price or quantity/);
+    expect(mockShares).toBe(0);
+    store.editItem(store.getState().data.items[0].id, { unitCents: 50000 });
+    expect(store.getState().data.items[0].review).toBeUndefined();
+    expect((await send.sendPdf(doc.id, false)).result).toBe('sent');
+  });
+});
+
+describe('review 2: a late send can only mark the document it started with', () => {
+  beforeEach(() => {
+    clear(mockSecrets);
+    mockSecretReads = 'ok';
+    mockSecretWrites = 'ok';
+    mockShared = true;
+  });
+
+  it('ids are never reused after a delete, and the high mark survives a reopen and a restore', async () => {
+    const store = freshStore();
+    await store.init();
+    const a = store.createDoc('INV');
+    const aLine = store.getState().data.items.find(i => i.docId === a)!.id;
+    store.deleteDoc(a, 'DRAFT');
+    const b = store.createDoc('INV');
+    expect(b).not.toBe(a);
+    expect(store.getState().data.items.find(i => i.docId === b)!.id).not.toBe(aLine);
+    await store.flush();
+    const raw = JSON.parse(mockFiles['plainbill.json']);
+    const top = raw.lastId as number;
+    expect(top).toBeGreaterThanOrEqual(Math.max(a, b, aLine));
+    // Reopening the file: the next id is still above everything ever handed out.
+    const r = require('../repair').repairData(raw, 'USD', 20000);
+    expect(r.data.lastId).toBe(top);
+    // Restoring a backup: the next id is above both books.
+    const backup = require('../backup').exportBackup(store.getState().data, null);
+    await store.restore(store.readBackupText(backup));
+    const c = store.createDoc('EST');
+    expect(c).toBeGreaterThan(top);
+  });
+
+  it('a send that finishes after its invoice was deleted and a new one made does not mark the new one', async () => {
+    const store = freshStore();
+    const send = require('../send') as typeof import('../send');
+    await store.init();
+    const a = store.createDoc('INV');
+    store.editItem(store.getState().data.items.find(i => i.docId === a)!.id, { description: 'Work', unitCents: 100 });
+    let open!: () => void;
+    mockShareGate = new Promise(r => (open = r));
+    const sending = send.sendPdf(a, false);
+    while (mockShares === 0) await tick();
+    store.deleteDoc(a, 'DRAFT');
+    const b = store.createDoc('INV');
+    open();
+    await sending;
+    expect(store.getState().data.docs.find(d => d.id === b)!.status).toBe('DRAFT');
+  });
+
+  it('a send that finishes after a restore does not mark the restored book', async () => {
+    const store = freshStore();
+    const send = require('../send') as typeof import('../send');
+    await store.init();
+    const a = store.createDoc('INV');
+    store.editItem(store.getState().data.items.find(i => i.docId === a)!.id, { description: 'Work', unitCents: 100 });
+    const backup = require('../backup').exportBackup(store.getState().data, null);
+    let open!: () => void;
+    mockShareGate = new Promise(r => (open = r));
+    const sending = send.sendPdf(a, false);
+    while (mockShares === 0) await tick();
+    await store.restore(store.readBackupText(backup));
+    open();
+    await sending;
+    expect(store.getState().data.docs.every(d => d.status === 'DRAFT')).toBe(true);
+  });
+});
+
+describe('review 3: a found purchase always wins over an older or overlapping "not owned"', () => {
+  it('a Restore that finds it while a newer foreground check says no leaves Unlimited on', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    kit.release = undefined;
+    kit.owned = 'hang';
+    const r = u.restore();
+    for (let i = 0; i < 10 && !kit.release; i++) await tick();
+    const release = kit.release!;
+    kit.owned = false;
+    await u.refresh();
+    release([{ productId: 'app.plainbill.unlimited' }]);
+    expect(await r).toBe('restored');
+    expect(u.isUnlimited()).toBe(true);
+    expect(mockSecrets.unlimited).toBe('1');
+  });
+
+  it('a slow check that finds it, overtaken by a newer "no", still unlocks', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    kit.release = undefined;
+    kit.owned = 'hang';
+    const slow = u.refresh();
+    for (let i = 0; i < 10 && !kit.release; i++) await tick();
+    const release = kit.release!;
+    kit.owned = false;
+    await u.refresh();
+    release([{ productId: 'app.plainbill.unlimited' }]);
+    await slow;
+    expect(u.isUnlimited()).toBe(true);
+  });
+
+  it('a refund seen by a newer check than the purchase still locks it', async () => {
+    const { u } = freshUnlock();
+    kit.owned = true;
+    await u.startUnlock();
+    expect(u.isUnlimited()).toBe(true);
+    kit.owned = false;
+    await u.refresh();
+    expect(u.isUnlimited()).toBe(false);
+  });
+});
+
+describe('review 4: only currencies kept to the cent are offered', () => {
+  const money = () => require('../money') as typeof import('../money');
+  it('every currency the app accepts has 2 decimal places or fewer', () => {
+    const m = money();
+    const all = (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('currency');
+    const offered = all.filter(c => m.canBillIn(c));
+    expect(offered.length).toBeGreaterThan(100);
+    for (const c of offered) expect(m.minorUnits(c)).toBeLessThanOrEqual(2);
+    for (const c of ['USD', 'EUR', 'GBP', 'JPY']) expect(m.canBillIn(c)).toBe(true);
+  });
+
+  it('three-decimal currencies are refused, but old documents in them still read, with a note', () => {
+    const m = money();
+    for (const c of ['KWD', 'BHD', 'OMR', 'JOD', 'TND', 'IQD', 'LYD']) {
+      expect(m.minorUnits(c)).toBe(3);
+      expect(m.canBillIn(c)).toBe(false);
+      expect(m.decimalsNote(c)).toBe(`${c} uses 3 decimal places; Plainbill keeps and shows amounts to 2.`);
+    }
+    expect(m.decimalsNote('USD')).toBeNull();
+    expect(m.format(12345, 'KWD', 'en-US')).toMatch(/123\.45/);
+  });
+});
+
+describe('review 5: every export waits for the save and stops if it failed', () => {
+  const runs: [string, (s: typeof import('../send'), id: number) => Promise<{ result: string; message?: string }>][] = [
+    ['spreadsheet', s => s.sendCsv()],
+    ['backup', s => s.sendBackup()],
+    ['PDF', (s, id) => s.sendPdf(id, true)],
+  ];
+  for (const [name, run] of runs) {
+    it(`the ${name} is not handed over when the phone could not save`, async () => {
+      const store = freshStore();
+      const send = require('../send') as typeof import('../send');
+      mockShared = true;
+      await store.init();
+      const id = store.createDoc('INV');
+      store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
+      mockWriteFails = true;
+      const out = await run(send, id);
+      expect(out.result).toBe('failed');
+      expect(out.message).toMatch(/could not save/);
+      expect(mockShares).toBe(0);
+      mockWriteFails = false;
+      expect((await run(send, id)).result).toBe('sent');
+    });
+  }
+});

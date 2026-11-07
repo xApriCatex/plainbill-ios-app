@@ -37,6 +37,8 @@ export default function Pick() {
     <Pressable
       key={key}
       accessibilityRole="button"
+      // Named by its words only: the tick is shown by the selected state, never read out as part of the name.
+      accessibilityLabel={sub ? `${text}, ${sub}` : text}
       accessibilityState={{ selected: on }}
       aria-selected={on}
       onPress={onPress}

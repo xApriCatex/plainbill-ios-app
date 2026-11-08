@@ -14,7 +14,7 @@ import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import { sendBackup, sendCsv } from '@/lib/send';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
-import { Est, Tax } from '@/lib/words';
+import { Est, est, Tax, TaxId } from '@/lib/words';
 import { PRIVACY, restore as restorePurchase, SITE, useUnlock } from '@/lib/unlock';
 import { confirm, notify } from '@/ui/ask';
 import { Button } from '@/ui/Button';
@@ -140,6 +140,14 @@ export default function BusinessScreen() {
         textContentType="emailAddress"
       />
       <Field label="Phone" value={b.phone} onChange={phone => edit({ phone })} keyboardType="phone-pad" textContentType="telephoneNumber" />
+      <Field
+        label={`${TaxId} (if registered)`}
+        value={b.taxId}
+        onChange={taxId => edit({ taxId })}
+        autoCapitalize="characters"
+        autoComplete="off"
+        note={`Printed under your details on every invoice and ${est}.`}
+      />
 
       <View style={[styles.card, { backgroundColor: c.card, borderColor: c.line }]}>
         <Text style={[styles.label, { color: c.muted }]}>Logo</Text>

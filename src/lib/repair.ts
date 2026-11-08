@@ -55,6 +55,8 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
     address: text(bj, 'address'),
     email: text(bj, 'email'),
     phone: text(bj, 'phone'),
+    // Saved before the tax ID field existed: empty, and not counted as a repair.
+    taxId: bj.taxId === undefined ? '' : text(bj, 'taxId'),
     currency: code(bCurrency) ? bCurrency : (mark(), base.currency),
     defaultTaxBp: whole(bj, 'defaultTaxBp', 0, inBp),
     paymentNotes: text(bj, 'paymentNotes'),

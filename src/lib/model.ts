@@ -10,6 +10,8 @@ export type Business = {
   address: string;
   email: string;
   phone: string;
+  /** VAT number (UK/IE), ABN (AU), GST number (NZ) or other tax ID, printed under the business details; '' for none. */
+  taxId: string;
   currency: string;
   defaultTaxBp: number;
   paymentNotes: string;
@@ -68,6 +70,7 @@ export function emptyBusiness(currency = 'USD'): Business {
     address: '',
     email: '',
     phone: '',
+    taxId: '',
     currency,
     defaultTaxBp: 0,
     paymentNotes: '',

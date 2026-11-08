@@ -2,7 +2,7 @@
 // logo and business top left, title and numbers top right, the client, the lines, the totals, the notes.
 import { format, lineTotal, plainBp, plainMilli } from './money';
 import { blankLine, docTotals, itemsOf, shownClient, showDay, type Data, type Doc } from './model';
-import { Est, Tax } from './words';
+import { Est, Tax, TaxId } from './words';
 
 export const PAGE = { width: 595, height: 842 }; // A4 in points
 
@@ -37,7 +37,7 @@ export function pdfHtml(data: Data, docId: number, logoUri: string | null, local
   const client = shownClient(doc, data.clients);
   const inv = doc.kind === 'INV';
 
-  const from = [b.address, b.phone, b.email].filter(s => s.trim()).map(text).join('<br>');
+  const from = [b.address, b.phone, b.email, b.taxId.trim() ? `${TaxId} ${b.taxId.trim()}` : ''].filter(s => s.trim()).map(text).join('<br>');
   const to = client ? [client.name, client.address, client.phone, client.email].filter(s => s.trim()).map(text) : [];
 
   const rows = lines

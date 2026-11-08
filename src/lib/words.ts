@@ -24,3 +24,6 @@ export const est = Est.toLowerCase();
 /** What sales tax is called: VAT in the UK and Ireland, GST in Australia and New Zealand, Tax elsewhere. */
 const r = (region() ?? '').toUpperCase();
 export const Tax = r === 'GB' || r === 'IE' ? 'VAT' : r === 'AU' || r === 'NZ' ? 'GST' : 'Tax';
+
+/** What the business's tax number is called on the PDF and the My business screen. */
+export const TaxId = r === 'GB' || r === 'IE' ? 'VAT number' : r === 'AU' ? 'ABN' : r === 'NZ' ? 'GST number' : 'Tax ID';

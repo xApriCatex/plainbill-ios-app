@@ -11,7 +11,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwA
 const today = dayOf(new Date(2026, 10, 6));
 
 function fresh(): Data {
-  return { business: { ...emptyBusiness('USD'), name: 'Acme Plumbing', paymentNotes: 'Pay by bank transfer', defaultTaxBp: 825 }, clients: [], docs: [], items: [] };
+  return { business: { ...emptyBusiness('USD'), name: 'Acme Plumbing', paymentNotes: 'Pay by bank transfer', defaultTaxRate: 8250 }, clients: [], docs: [], items: [] };
 }
 
 describe('money', () => {
@@ -36,12 +36,12 @@ describe('money', () => {
     expect(m.parseCents('100000000.01', '.')).toBeNull();
     expect(m.parseMilli('1.5', '.')).toBe(1500);
     expect(m.parseMilli('-1', '.')).toBeNull();
-    expect(m.parseBp('8.25', '.')).toBe(825);
-    expect(m.parseBp('10000.01', '.')).toBeNull();
+    expect(m.parseRate('8.25', '.')).toBe(8250);
+    expect(m.parseRate('10000.001', '.')).toBeNull();
   });
 
   it('adds up to the cent, discount first, tax on what is left', () => {
-    const t = m.totals([{ qtyMilli: 1500, unitCents: 3333 }, { qtyMilli: 1000, unitCents: 10000 }], 1000, 825);
+    const t = m.totals([{ qtyMilli: 1500, unitCents: 3333 }, { qtyMilli: 1000, unitCents: 10000 }], 10000, 8250);
     // 49.995 -> 50.00 ; subtotal 150.00 ; discount 15.00 ; net 135.00 ; tax 11.1375 -> 11.14
     expect(t).toEqual({ subtotal: 15000n, discount: 1500n, tax: 1114n, total: 14614n });
     expect(m.lineTotal(1500, -3333)).toBe(-5000n);
@@ -49,7 +49,7 @@ describe('money', () => {
 
   it('never loses a cent on the largest totals', () => {
     const lines = Array.from({ length: 50 }, () => ({ qtyMilli: m.MAX_MILLI, unitCents: m.MAX_CENTS }));
-    const t = m.totals(lines, 0, m.MAX_BP);
+    const t = m.totals(lines, 0, m.MAX_RATE);
     expect(t.subtotal).toBe(50n * 100_000n * 10_000_000_000n);
     expect(t.total).toBe(t.subtotal * 101n);
     expect(m.plainCents(t.total)).toMatch(/^\d+\.00$/);
@@ -61,7 +61,7 @@ describe('money', () => {
     expect(m.plainCents(5)).toBe('0.05');
     expect(m.plainMilli(1500)).toBe('1.5');
     expect(m.plainMilli(1000)).toBe('1');
-    expect(m.plainBp(825)).toBe('8.25');
+    expect(m.plainRate(8250)).toBe('8.25');
     expect(m.format(123456, 'USD', 'en-US')).toBe('$1,234.56');
     expect(m.format(123456, 'XYZ1', 'en-US')).toBe('XYZ1 1234.56');
     expect(m.editText('12.5', ',')).toBe('12,5');
@@ -91,7 +91,7 @@ describe('documents', () => {
   it('starts an invoice with the business defaults', () => {
     const { data, id } = ops.newDoc(fresh(), 'INV', today);
     const doc = data.docs.find(x => x.id === id)!;
-    expect(doc).toMatchObject({ dueDay: today + 14, taxBp: 825, notes: 'Pay by bank transfer', currency: 'USD', status: 'DRAFT' });
+    expect(doc).toMatchObject({ dueDay: today + 14, taxRate: 8250, notes: 'Pay by bank transfer', currency: 'USD', status: 'DRAFT' });
     expect(data.items.filter(i => i.docId === id)).toHaveLength(1);
     const est = ops.newDoc(data, 'EST', today);
     expect(est.data.docs.find(x => x.id === est.id)).toMatchObject({ dueDay: today + 30, notes: '' });
@@ -215,7 +215,7 @@ describe('backup', () => {
     expect(bad(o => (o.items[1].id = o.items[0].id))).toThrow(/out of range/);
     expect(bad(o => (o.docs[0].issueDay = MAX_DAY + 1))).toThrow(/out of range/);
     expect(bad(o => (o.docs[0].dueDay = MIN_DAY - 1))).toThrow(/out of range/);
-    expect(bad(o => (o.docs[0].taxBp = -1))).toThrow(/out of range/);
+    expect(bad(o => (o.docs[0].taxRate = -1))).toThrow(/out of range/);
     expect(bad(o => (o.items[0].qtyMilli = m.MAX_MILLI + 1))).toThrow(/out of range/);
     expect(bad(o => (o.items[0].unitCents = 1.5))).toThrow(/damaged/);
     expect(bad(o => delete o.docs[0].notes)).toThrow(/damaged/);

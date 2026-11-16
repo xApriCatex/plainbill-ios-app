@@ -1,10 +1,12 @@
-// All money is whole cents; quantities are thousandths (1 = 1000); percentages are basis points (8.25% = 825).
+// All money is whole cents; quantities are thousandths (1 = 1000); rates are thousandths of a percent (8.875% = 8875), as on Android.
 // Sums are done in BigInt so no total can lose a cent, whatever the number of lines. Ported from Android Money.kt.
 
 /** Largest price 100,000,000.00 and quantity 100,000, as on Android. */
 export const MAX_CENTS = 10_000_000_000;
 export const MAX_MILLI = 100_000_000;
-export const MAX_BP = 1_000_000;
+/** 100% as a rate (the most a discount can be) and the largest rate accepted (10,000%), as on Android. */
+export const FULL_RATE = 100_000;
+export const MAX_RATE = 10_000_000;
 
 /** The phone's decimal mark: "." or ",". */
 export function decimalMark(locale?: string): string {
@@ -66,16 +68,16 @@ export function plainDecimal(text: string, mark = decimalMark()): string | null 
   return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(plain) ? plain : null;
 }
 
-/** "12.345" at 2 places -> 1235 (half away from zero, like Java's HALF_UP). */
+/** "12.34" at 2 places -> 1234. More decimals than the field holds are refused, never rounded away (as on Android):
+ *  "3.999" is not $4.00, and "8.875" is not 8.88%. */
 function scaled(text: string, places: number, limit: number, mark?: string): number | null {
   const p = plainDecimal(text, mark);
   if (p == null) return null;
   const neg = p.startsWith('-');
   const body = p.replace(/^[-+]/, '');
   const [whole, frac = ''] = body.split('.');
-  const digits = (whole || '0') + frac.padEnd(places + 1, '0').slice(0, places + 1);
-  let n = BigInt(digits);
-  n = (n + 5n) / 10n; // round the extra digit half up
+  if (frac.replace(/0+$/, '').length > places) return null;
+  let n = BigInt((whole || '0') + frac.padEnd(places, '0').slice(0, places));
   if (neg) n = -n;
   if (n > BigInt(limit) || n < -BigInt(limit)) return null;
   return Number(n);
@@ -90,8 +92,8 @@ export function parseMilli(text: string, mark?: string): number | null {
   return v != null && v >= 0 ? v : null;
 }
 
-export function parseBp(text: string, mark?: string): number | null {
-  const v = scaled(text, 2, MAX_BP, mark);
+export function parseRate(text: string, mark?: string): number | null {
+  const v = scaled(text, 3, MAX_RATE, mark);
   return v != null && v >= 0 ? v : null;
 }
 
@@ -116,9 +118,19 @@ export function plainMilli(milli: number): string {
   return strip(fixed(BigInt(milli), 3));
 }
 
-/** "8.25" for 825. */
-export function plainBp(bp: number): string {
-  return strip(fixed(BigInt(bp), 2));
+/** "8.875" for 8875, "8.25" for 8250. */
+export function plainRate(rate: number): string {
+  return strip(fixed(BigInt(rate), 3));
+}
+
+/** A rate from the two-decimal basis points that 1.0.1 saved and older backups carry; -1 if out of range. */
+export function rateFromBp(bp: number): number {
+  return Number.isSafeInteger(bp) && bp >= 0 && bp <= MAX_RATE / 10 ? bp * 10 : -1;
+}
+
+/** The two-decimal basis points older apps read, rounded half up as Android writes them (8.875% -> 888). */
+export function bpFromRate(rate: number): number {
+  return Math.floor((rate + 5) / 10);
 }
 
 /** What goes back into an input box: the plain number with the phone's own decimal mark. */
@@ -171,13 +183,13 @@ export type Totals = { subtotal: bigint; discount: bigint; tax: bigint; total: b
 
 /** Discount comes off the subtotal first; tax is charged once on what is left, rounded half up to the currency's
  *  smallest coin (cents; whole yen or won, so a yen invoice never asks for a fraction of a yen). */
-export function totals(lines: { qtyMilli: number; unitCents: number }[], discountBp: number, taxBp: number, currency?: string): Totals {
+export function totals(lines: { qtyMilli: number; unitCents: number }[], discountRate: number, taxRate: number, currency?: string): Totals {
   const s = stepOf(currency);
   let subtotal = 0n;
   for (const l of lines) subtotal += lineTotal(l.qtyMilli, l.unitCents, currency);
-  const discount = mulDiv(subtotal, BigInt(discountBp), 10000n * s) * s;
+  const discount = mulDiv(subtotal, BigInt(discountRate), 100000n * s) * s;
   const net = subtotal - discount;
-  const tax = mulDiv(net, BigInt(taxBp), 10000n * s) * s;
+  const tax = mulDiv(net, BigInt(taxRate), 100000n * s) * s;
   return { subtotal, discount, tax, total: net + tax };
 }
 

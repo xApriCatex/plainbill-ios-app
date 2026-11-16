@@ -164,13 +164,13 @@ describe('41: one damaged record is repaired or left out, the rest opens', () =>
 
   it('bad fields are repaired with safe values and counted once per record', () => {
     const raw = good();
-    Object.assign(raw.docs[0], { taxBp: 'lots', issueDay: 'yesterday', status: 'LOST', clientId: 99, currency: 7 });
+    Object.assign(raw.docs[0], { taxRate: 'lots', issueDay: 'yesterday', status: 'LOST', clientId: 99, currency: 7 });
     raw.items[1].unitCents = 1e30;
     raw.clients.push('not a client');
     const r = repairData(raw, 'USD', 20500)!;
     expect(r.fixed).toBe(3);
     const d = r.data.docs[0]!;
-    expect(d).toMatchObject({ taxBp: 0, issueDay: 20500, status: 'DRAFT', clientId: null, currency: 'USD' });
+    expect(d).toMatchObject({ taxRate: 0, issueDay: 20500, status: 'DRAFT', clientId: null, currency: 'USD' });
     // Its due date (before the repaired date) moves up to it rather than sit before it.
     expect(d.dueDay).toBe(20500);
     expect(r.data.items[1]!.unitCents).toBe(0);

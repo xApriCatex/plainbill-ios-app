@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { oncePerBurst } from '@/lib/burst';
-import { decimalMark, decimalsNote, editText, format, lineTotal, parseBp, parseCents, parseMilli, plainBp, plainCents, plainMilli } from '@/lib/money';
+import { decimalMark, decimalsNote, editText, format, FULL_RATE, lineTotal, parseCents, parseMilli, parseRate, plainCents, plainMilli, plainRate } from '@/lib/money';
 import { docTotals, itemsOf, overdue, shownClient, statusWord, type Item } from '@/lib/model';
 import { suggestions } from '@/lib/ops';
 import { sendPdf, sentThisSession } from '@/lib/send';
@@ -29,12 +29,12 @@ const showMoney = (n: number) => editText(plainCents(n), MARK);
 const readMoney = (t: string) => parseCents(t, MARK);
 const showQty = (n: number) => editText(plainMilli(n), MARK);
 const readQty = (t: string) => parseMilli(t, MARK);
-const showPct = (n: number) => editText(plainBp(n), MARK);
-const readPct = (t: string) => parseBp(t, MARK);
+const showPct = (n: number) => editText(plainRate(n), MARK);
+const readPct = (t: string) => parseRate(t, MARK);
 /** A discount above 100% would make the total negative. */
 const readDiscount = (t: string) => {
-  const v = parseBp(t, MARK);
-  return v != null && v <= 10_000 ? v : null;
+  const v = parseRate(t, MARK);
+  return v != null && v <= FULL_RATE ? v : null;
 };
 
 export default function DocScreen() {
@@ -238,27 +238,27 @@ export default function DocScreen() {
           <NumberField
             label="Discount %"
             style={{ flex: 1 }}
-            value={doc.discountBp}
+            value={doc.discountRate}
             show={showPct}
             parse={readDiscount}
             bad="0 to 100"
             onBad={b => markBad('discount', b)}
             onValue={n => {
               touch();
-              store.editDoc(id, { discountBp: n });
+              store.editDoc(id, { discountRate: n });
             }}
           />
           <NumberField
             label={`${Tax} %`}
             style={{ flex: 1 }}
-            value={doc.taxBp}
+            value={doc.taxRate}
             show={showPct}
             parse={readPct}
             bad="Not a percentage"
             onBad={b => markBad('tax', b)}
             onValue={n => {
               touch();
-              store.editDoc(id, { taxBp: n });
+              store.editDoc(id, { taxRate: n });
             }}
           />
         </View>

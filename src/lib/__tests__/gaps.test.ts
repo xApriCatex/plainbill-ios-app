@@ -50,7 +50,7 @@ it('a backup holds every field of every row, not just the right counts', () => {
   const e = ops.newDoc(c.data, 'EST', today);
   d = ops.setClient(e.data, e.id, c.id);
   d = ops.editItem(d, d.items[0].id, { description: 'Pipe', unitCents: 4550, qtyMilli: 2500 });
-  d = ops.editDoc(d, e.id, { notes: 'Thanks', taxBp: 825, discountBp: 500 });
+  d = ops.editDoc(d, e.id, { notes: 'Thanks', taxRate: 8250, discountRate: 5000 });
   d = ops.convertToInvoice(d, e.id, today)!.data;
   const back = readBackup(exportBackup(d, null)).data;
   expect(back.clients).toEqual(d.clients);

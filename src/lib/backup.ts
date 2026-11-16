@@ -1,6 +1,6 @@
 // The whole business in one file the person keeps. Same format as Android Plainbill, so a backup made on either
 // phone restores on the other. Backups and the spreadsheet are always free.
-import { MAX_BP, MAX_CENTS, MAX_MILLI, plainCents, totals } from './money';
+import { bpFromRate, MAX_CENTS, MAX_MILLI, MAX_RATE, plainCents, rateFromBp, totals } from './money';
 import {
   isoDay,
   linesByDoc,
@@ -41,7 +41,9 @@ export function exportBackup(data: Data, logo: string | null, now = Date.now(), 
       phone: b.phone,
       taxId: b.taxId,
       currency: b.currency,
-      defaultTaxBp: b.defaultTaxBp,
+      // Both forms, as Plainbill Android 1.1 writes them: the three-decimal rate, and the two-decimal one older apps read.
+      defaultTaxBp: bpFromRate(b.defaultTaxRate),
+      defaultTaxRate: b.defaultTaxRate,
       paymentNotes: b.paymentNotes,
       lastInvoiceNo: b.lastInvoiceNo,
       lastEstimateNo: b.lastEstimateNo,
@@ -56,8 +58,10 @@ export function exportBackup(data: Data, logo: string | null, now = Date.now(), 
       issueDay: d.issueDay,
       dueDay: d.dueDay,
       status: d.status,
-      taxBp: d.taxBp,
-      discountBp: d.discountBp,
+      taxBp: bpFromRate(d.taxRate),
+      discountBp: bpFromRate(d.discountRate),
+      taxRate: d.taxRate,
+      discountRate: d.discountRate,
       notes: d.notes,
       fromEstimateId: d.fromEstimateId,
       updatedAt: d.updatedAt,
@@ -99,6 +103,11 @@ function int(o: Obj, k: string): number {
   const v = o[k];
   if (typeof v !== 'number' || !Number.isSafeInteger(v)) damaged('a number is missing');
   return v;
+}
+
+/** The three-decimal rate when the backup has one (iPhone 1.0.2, Android 1.1), else the two-decimal one; -1 if out of range. */
+function rateOf(o: Obj, name: string): number {
+  return o[name + 'Rate'] !== undefined ? int(o, name + 'Rate') : rateFromBp(int(o, name + 'Bp'));
 }
 
 function intOrNull(o: Obj, k: string): number | null {
@@ -169,7 +178,7 @@ function parse(o: Obj): Contents {
     // Backups made before the tax ID field have none: that is not damage.
     taxId: bj.taxId === undefined ? '' : str(bj, 'taxId'),
     currency: str(bj, 'currency'),
-    defaultTaxBp: int(bj, 'defaultTaxBp'),
+    defaultTaxRate: rateOf(bj, 'defaultTax'),
     paymentNotes: str(bj, 'paymentNotes'),
     lastInvoiceNo: int(bj, 'lastInvoiceNo'),
     lastEstimateNo: int(bj, 'lastEstimateNo'),
@@ -195,8 +204,8 @@ function parse(o: Obj): Contents {
       issueDay: int(d, 'issueDay'),
       dueDay: intOrNull(d, 'dueDay'),
       status,
-      taxBp: int(d, 'taxBp'),
-      discountBp: int(d, 'discountBp'),
+      taxRate: rateOf(d, 'tax'),
+      discountRate: rateOf(d, 'discount'),
       notes: str(d, 'notes'),
       fromEstimateId: intOrNull(d, 'fromEstimateId'),
       updatedAt: int(d, 'updatedAt'),
@@ -222,16 +231,16 @@ function parse(o: Obj): Contents {
     damaged('some lines point at missing documents');
   }
   const inDays = (n: number) => n >= MIN_DAY && n <= MAX_DAY;
-  const inBp = (n: number) => n >= 0 && n <= MAX_BP;
+  const inRate = (n: number) => n >= 0 && n <= MAX_RATE;
   const ok =
     docIds.size === docs.length &&
     clientIds.size === clients.length &&
     new Set(items.map(i => i.id)).size === items.length &&
     [...docs, ...clients, ...items].every(r => r.id > 0) &&
     // rule 41k: the same date rule as the editor, which never lets a due date fall before the issue date
-    docs.every(d => inDays(d.issueDay) && (d.dueDay == null || (inDays(d.dueDay) && d.dueDay >= d.issueDay)) && inBp(d.taxBp) && inBp(d.discountBp)) &&
+    docs.every(d => inDays(d.issueDay) && (d.dueDay == null || (inDays(d.dueDay) && d.dueDay >= d.issueDay)) && inRate(d.taxRate) && inRate(d.discountRate)) &&
     items.every(i => i.qtyMilli >= 0 && i.qtyMilli <= MAX_MILLI && Math.abs(i.unitCents) <= MAX_CENTS) &&
-    inBp(business.defaultTaxBp) &&
+    inRate(business.defaultTaxRate) &&
     business.lastInvoiceNo >= 0 &&
     business.lastInvoiceNo <= MAX_NO &&
     business.lastEstimateNo >= 0 &&
@@ -281,7 +290,7 @@ export function csv(data: Data): string {
   const rows = [...data.docs]
     .sort((a, b) => a.kind.localeCompare(b.kind) || a.issueDay - b.issueDay || a.id - b.id)
     .map(d => {
-      const t = totals(byDoc.get(d.id) ?? [], d.discountBp, d.taxBp, d.currency);
+      const t = totals(byDoc.get(d.id) ?? [], d.discountRate, d.taxRate, d.currency);
       return [
         d.kind === 'EST' ? Est : 'Invoice',
         d.number,

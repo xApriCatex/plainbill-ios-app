@@ -9,9 +9,9 @@ import { pdfHtml } from '../pdf';
 const today = dayOf(new Date(2026, 10, 16));
 
 function invoice(currency: string, lines: { qtyMilli: number; unitCents: number }[], taxBp: number, discountBp = 0) {
-  let data: Data = { business: { ...emptyBusiness(currency), name: 'Acme', defaultTaxBp: taxBp }, clients: [], docs: [], items: [] };
+  let data: Data = { business: { ...emptyBusiness(currency), name: 'Acme', defaultTaxRate: taxBp * 10 }, clients: [], docs: [], items: [] };
   const r = ops.newDoc(data, 'INV', today, 1);
-  data = ops.editDoc(r.data, r.id, { discountBp }, 1);
+  data = ops.editDoc(r.data, r.id, { discountRate: discountBp * 10 }, 1);
   data = ops.removeItem(data, data.items[0]!.id);
   for (const l of lines) data = ops.addItem(data, r.id, { description: 'Work', ...l }).data;
   return { data, doc: data.docs.find(d => d.id === r.id)! };
@@ -119,7 +119,7 @@ describe('B7: numbers typed on other countries\' keyboards', () => {
     expect(m.parseCents('۱۲٫۵', '.')).toBe(1250);
     expect(m.parseCents('١٬٢٥٠٫٥٠', '.')).toBe(125_050);
     expect(m.parseMilli('٢', '.')).toBe(2000);
-    expect(m.parseBp('١٥', '.')).toBe(1500);
+    expect(m.parseRate('١٥', '.')).toBe(15000);
   });
 
   it('full-width digits from Japanese and Chinese keyboards', () => {

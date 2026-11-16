@@ -3,7 +3,7 @@
 // says how many were touched. The untouched original is kept beside the data file first (see store.init).
 // The app always writes every field, so a field that is missing is damage too: it is filled with a safe value AND
 // counted, never filled quietly. A line that lost its price or quantity is marked for review instead of reading 0.
-import { MAX_BP, MAX_CENTS, MAX_MILLI } from './money';
+import { MAX_CENTS, MAX_MILLI, MAX_RATE, rateFromBp } from './money';
 import { emptyBusiness, MAX_DAY, MAX_NO, MIN_DAY, type Business, type Client, type Data, type Doc, type Item } from './model';
 
 type Obj = Record<string, unknown>;
@@ -43,7 +43,12 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
     touched = false;
   };
   const inDay = (n: number) => n >= MIN_DAY && n <= MAX_DAY;
-  const inBp = (n: number) => n >= 0 && n <= MAX_BP;
+  const inRate = (n: number) => n >= 0 && n <= MAX_RATE;
+  // 1.0.1 saved two-decimal basis points (taxBp): read as the same rate, not counted as a repair.
+  const rate = (o: Obj, name: string): number =>
+    o[name + 'Rate'] === undefined && o[name + 'Bp'] !== undefined
+      ? whole(o, name + 'Bp', 0, n => rateFromBp(n) >= 0) * 10
+      : whole(o, name + 'Rate', 0, inRate);
   const inNo = (n: number) => n >= 0 && n <= MAX_NO;
   const code = (v: string) => /^[A-Z]{3}$/.test(v);
 
@@ -58,7 +63,7 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
     // Saved before the tax ID field existed: empty, and not counted as a repair.
     taxId: bj.taxId === undefined ? '' : text(bj, 'taxId'),
     currency: code(bCurrency) ? bCurrency : (mark(), base.currency),
-    defaultTaxBp: whole(bj, 'defaultTaxBp', 0, inBp),
+    defaultTaxRate: rate(bj, 'defaultTax'),
     paymentNotes: text(bj, 'paymentNotes'),
     lastInvoiceNo: whole(bj, 'lastInvoiceNo', 0, inNo),
     lastEstimateNo: whole(bj, 'lastEstimateNo', 0, inNo),
@@ -110,8 +115,8 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
       issueDay,
       dueDay,
       status,
-      taxBp: whole(d, 'taxBp', 0, inBp),
-      discountBp: whole(d, 'discountBp', 0, inBp),
+      taxRate: rate(d, 'tax'),
+      discountRate: rate(d, 'discount'),
       notes: text(d, 'notes'),
       fromEstimateId: wholeOrNull(d, 'fromEstimateId', n => n > 0),
       updatedAt: whole(d, 'updatedAt', 0, n => n >= 0),

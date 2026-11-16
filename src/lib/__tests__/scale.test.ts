@@ -30,7 +30,7 @@ function book(): Data {
     docs.push({
       id: docId, kind, number, clientId: null, issueDay, dueDay: issueDay + 14,
       status: kind === 'EST' ? (rnd(3) === 0 ? 'CONVERTED' : 'SENT') : (['DRAFT', 'SENT', 'PAID', 'PAID'] as const)[rnd(4)]!,
-      taxBp: [0, 500, 825, 1000, 2000, 2100][rnd(6)]!, discountBp: rnd(5) === 0 ? 250 * rnd(20) : 0,
+      taxRate: [0, 5000, 8250, 8875, 10000, 20000, 21000][rnd(7)]!, discountRate: rnd(5) === 0 ? 2500 * rnd(20) : 0,
       notes: rnd(3) === 0 ? 'Thank you for your business.\nPayment within 14 days by bank transfer to the account below.' : '',
       fromEstimateId: null, updatedAt: 1_700_000_000_000 + k, currency,
       snapName: `Client ${rnd(400)}`, snapEmail: '', snapPhone: '', snapAddress: '12 High Street\nSpringfield',

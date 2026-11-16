@@ -1,6 +1,6 @@
 // The invoice or estimate as an HTML page for expo-print, laid out like Android Plainbill's PDF: A4, 48pt margins,
 // logo and business top left, title and numbers top right, the client, the lines, the totals, the notes.
-import { format, lineTotal, plainBp, plainMilli } from './money';
+import { format, lineTotal, plainMilli, plainRate } from './money';
 import { blankLine, docTotals, itemsOf, shownClient, showDay, type Data, type Doc } from './model';
 import { Est, Tax, TaxId } from './words';
 
@@ -57,8 +57,8 @@ export function pdfHtml(data: Data, docId: number, logoUri: string | null, local
 
   const sums = [
     `<tr><td>Subtotal</td><td class="num">${esc(money(t.subtotal))}</td></tr>`,
-    doc.discountBp ? `<tr><td>Discount ${esc(plainBp(doc.discountBp))}%</td><td class="num">${esc(money(-t.discount))}</td></tr>` : '',
-    doc.taxBp ? `<tr><td>${Tax} ${esc(plainBp(doc.taxBp))}%</td><td class="num">${esc(money(t.tax))}</td></tr>` : '',
+    doc.discountRate ? `<tr><td>Discount ${esc(plainRate(doc.discountRate))}%</td><td class="num">${esc(money(-t.discount))}</td></tr>` : '',
+    doc.taxRate ? `<tr><td>${Tax} ${esc(plainRate(doc.taxRate))}%</td><td class="num">${esc(money(t.tax))}</td></tr>` : '',
     `<tr class="total"><td>Total</td><td class="num">${esc(money(t.total))}</td></tr>`,
   ].join('');
 

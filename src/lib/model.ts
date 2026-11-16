@@ -13,7 +13,7 @@ export type Business = {
   /** VAT number (UK/IE), ABN (AU), GST number (NZ) or other tax ID, printed under the business details; '' for none. */
   taxId: string;
   currency: string;
-  defaultTaxBp: number;
+  defaultTaxRate: number;
   paymentNotes: string;
   lastInvoiceNo: number;
   lastEstimateNo: number;
@@ -32,8 +32,9 @@ export type Doc = {
   issueDay: number;
   dueDay: number | null;
   status: Status;
-  taxBp: number;
-  discountBp: number;
+  /** Thousandths of a percent: 8.875% = 8875. */
+  taxRate: number;
+  discountRate: number;
   notes: string;
   fromEstimateId: number | null;
   updatedAt: number;
@@ -72,7 +73,7 @@ export function emptyBusiness(currency = 'USD'): Business {
     phone: '',
     taxId: '',
     currency,
-    defaultTaxBp: 0,
+    defaultTaxRate: 0,
     paymentNotes: '',
     lastInvoiceNo: 0,
     lastEstimateNo: 0,
@@ -153,7 +154,7 @@ export function linesByDoc(items: readonly Item[]): Map<number, Item[]> {
 }
 
 export function docTotals(doc: Doc, items: readonly Item[]): Totals {
-  return totals(itemsOf(items, doc.id), doc.discountBp, doc.taxBp, doc.currency);
+  return totals(itemsOf(items, doc.id), doc.discountRate, doc.taxRate, doc.currency);
 }
 
 /** A line that says nothing: no words and no price. Left off the PDF. */

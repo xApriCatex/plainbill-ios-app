@@ -33,7 +33,7 @@ describe('money at the limits', () => {
       expect(m.parseCents(t, '.')).toBeNull();
     }
     expect(m.parseMilli('-1', '.')).toBeNull();
-    expect(m.parseBp('-1', '.')).toBeNull();
+    expect(m.parseRate('-1', '.')).toBeNull();
   });
 
   it('adds a thousand of the largest lines without losing a cent', () => {
@@ -232,7 +232,7 @@ describe('backups that are wrong', () => {
     kind.docs[0].kind = 'RECEIPT';
     expect(() => readBackup(JSON.stringify(kind))).toThrow(/unknown document/);
     const word = good();
-    word.docs[0].taxBp = '8';
+    word.docs[0].taxRate = '8';
     expect(() => readBackup(JSON.stringify(word))).toThrow();
   });
 

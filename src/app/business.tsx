@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { logoSrc, readPicked } from '@/lib/files';
-import { canBillIn, decimalMark, editText, isCurrency, minorUnits, parseBp, plainBp } from '@/lib/money';
+import { canBillIn, decimalMark, editText, isCurrency, minorUnits, parseRate, plainRate } from '@/lib/money';
 import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import { sendBackup, sendCsv } from '@/lib/send';
 import * as store from '@/lib/store';
@@ -195,11 +195,11 @@ export default function BusinessScreen() {
         <NumberField
           label={`Usual ${Tax === 'Tax' ? 'tax' : Tax} %`}
           style={{ flex: 1 }}
-          value={b.defaultTaxBp}
-          show={n => editText(plainBp(n), MARK)}
-          parse={t => parseBp(t, MARK)}
+          value={b.defaultTaxRate}
+          show={n => editText(plainRate(n), MARK)}
+          parse={t => parseRate(t, MARK)}
           bad="Not a percentage"
-          onValue={defaultTaxBp => edit({ defaultTaxBp })}
+          onValue={defaultTaxRate => edit({ defaultTaxRate })}
         />
       </View>
 

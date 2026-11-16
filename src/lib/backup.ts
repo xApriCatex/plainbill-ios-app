@@ -14,6 +14,7 @@ import {
   type Doc,
   type Item,
 } from './model';
+import { repairData } from './repair';
 import { parseSent } from './sends';
 import { Est, est, Tax } from './words';
 
@@ -246,6 +247,10 @@ function parse(o: Obj): Contents {
     business.lastEstimateNo >= 0 &&
     business.lastEstimateNo <= MAX_NO;
   if (!ok) damaged('some values are out of range');
+  // Rule 41y: the same limits as the phone's own file loader. Anything it would repair or leave out on the next
+  // launch (a currency that is not a three-letter code, a blank document number, a negative time) is refused here,
+  // before anything is replaced, instead of being restored and then quietly changed or lost.
+  if (repairData({ business, clients, docs, items }, business.currency, MIN_DAY)?.fixed !== 0) damaged('some values are out of range');
 
   const inv = docs.filter(d => d.kind === 'INV').length;
   const summary = `${inv} invoices, ${docs.length - inv} ${est}s, ${clients.length} clients`;

@@ -3,6 +3,8 @@
 import {
   blankLine,
   label,
+  MAX_DAY,
+  MIN_DAY,
   nextNumber,
   numberPart,
   PREFIX,
@@ -13,6 +15,15 @@ import {
   type Kind,
   type Status,
 } from './model';
+
+/** 42s: a due date [days] after [issue], kept inside the dates the file loader reads back (never past 31 Dec 2200). */
+export const dueFrom = (issue: number, days: number) => Math.min(MAX_DAY, issue + days);
+
+/** 42s: the dates the loader would keep as they are: both in its range, and the due date not before the issue date. */
+const readable = (d: Pick<Doc, 'issueDay' | 'dueDay'>) =>
+  d.issueDay >= MIN_DAY &&
+  d.issueDay <= MAX_DAY &&
+  (d.dueDay == null || (d.dueDay >= d.issueDay && d.dueDay <= MAX_DAY));
 
 /** The highest id ever handed out, in any list. Ids only count up, so a deleted record's id is never reused: a late
  *  answer about an old record (a send finishing, say) can never land on a new one. */
@@ -98,7 +109,7 @@ export function duplicate(data: Data, docId: number, today: number, now = Date.n
     id,
     number: c.number,
     issueDay: today,
-    dueDay: src.dueDay == null ? null : today + (src.dueDay - src.issueDay),
+    dueDay: src.dueDay == null ? null : dueFrom(today, src.dueDay - src.issueDay),
     status: 'DRAFT',
     fromEstimateId: null,
     updatedAt: now,
@@ -108,7 +119,10 @@ export function duplicate(data: Data, docId: number, today: number, now = Date.n
 }
 
 export function editDoc(data: Data, docId: number, change: Partial<Omit<Doc, 'id'>>, now = Date.now()): Data {
-  return { ...data, docs: data.docs.map(d => (d.id === docId ? { ...d, ...change, updatedAt: now } : d)) };
+  const d = data.docs.find(x => x.id === docId);
+  // 42s: a change that would leave dates the app could not read back on the next launch is refused, not saved.
+  if (d && ('issueDay' in change || 'dueDay' in change) && !readable({ ...d, ...change })) return data;
+  return { ...data, docs: data.docs.map(x => (x.id === docId ? { ...x, ...change, updatedAt: now } : x)) };
 }
 
 function snap(c: Client | undefined): Pick<Doc, 'snapName' | 'snapEmail' | 'snapPhone' | 'snapAddress'> {
@@ -127,7 +141,7 @@ export function setClient(data: Data, docId: number, clientId: number | null, no
 export function setIssueDay(data: Data, docId: number, day: number, now = Date.now()): Data {
   const d = data.docs.find(x => x.id === docId);
   if (!d) return data;
-  const dueDay = d.dueDay != null && d.dueDay < day ? day + (d.dueDay - d.issueDay) : d.dueDay;
+  const dueDay = d.dueDay != null && d.dueDay < day ? dueFrom(day, d.dueDay - d.issueDay) : d.dueDay;
   return editDoc(data, docId, { issueDay: day, dueDay }, now);
 }
 

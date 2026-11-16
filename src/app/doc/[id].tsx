@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { oncePerBurst } from '@/lib/burst';
 import { decimalMark, decimalsNote, editText, format, FULL_RATE, lineTotal, parseCents, parseMilli, parseRate, plainCents, plainMilli, plainRate } from '@/lib/money';
 import { docTotals, itemsOf, overdue, shownClient, statusWord, type Item } from '@/lib/model';
-import { suggestions } from '@/lib/ops';
+import { dueFrom, suggestions } from '@/lib/ops';
 import { sendPdf, sentThisSession } from '@/lib/send';
 import * as store from '@/lib/store';
 import { getState, useStore } from '@/lib/store';
@@ -178,7 +178,7 @@ export default function DocScreen() {
             <Button
               label={inv ? 'Add a due date' : 'Add a valid-until date'}
               kind="plain"
-              onPress={() => store.editDoc(id, { dueDay: doc.issueDay + (inv ? 14 : 30) })}
+              onPress={() => store.editDoc(id, { dueDay: dueFrom(doc.issueDay, inv ? 14 : 30) })}
             />
           )}
         </View>

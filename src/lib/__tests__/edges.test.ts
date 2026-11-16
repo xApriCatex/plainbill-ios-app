@@ -29,7 +29,7 @@ describe('money at the limits', () => {
   });
 
   it('refuses what is not a number', () => {
-    for (const t of ['', '   ', 'abc', '1e5', '1.2.3', '--1', '1-', '$5', '1,25,000', 'NaN', 'Infinity']) {
+    for (const t of ['', '   ', 'abc', '1e5', '1.2.3', '--1', '1-', '$5', '1,2,000', 'NaN', 'Infinity']) {
       expect(m.parseCents(t, '.')).toBeNull();
     }
     expect(m.parseMilli('-1', '.')).toBeNull();

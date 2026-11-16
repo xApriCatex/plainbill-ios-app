@@ -295,7 +295,7 @@ describe('pdf', () => {
     expect(html).toContain('Bill to');
     expect(html).toContain('Acme &lt;b&gt;Plumbing&lt;/b&gt;');
     expect(html).toContain('Work, &quot;rush&quot;');
-    expect(html).toContain('1 Main St<br>Springfield');
+    expect(html).toContain('<bdi>1 Main St</bdi><br><bdi>Springfield</bdi>');
     expect(html).toContain('$108.25');
     expect(html).toContain('Tax 8.25%');
     expect((html.match(/<tr>\n  <td class="desc">/g) ?? []).length).toBe(1);

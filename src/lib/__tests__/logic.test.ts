@@ -26,9 +26,9 @@ describe('money', () => {
     expect(m.parseCents(' 1 250,50 ', ',')).toBe(125050);
     expect(m.parseCents('-20', '.')).toBe(-2000);
     expect(m.parseCents('.5', '.')).toBe(50);
-    expect(m.parseCents('0.005', '.')).toBe(1);
-    expect(m.parseCents('0.004', '.')).toBe(0);
-    expect(m.parseCents('-0.005', '.')).toBe(-1);
+    expect(m.parseCents('0.005', '.')).toBeNull(); // more decimals than a price holds: refused, not rounded
+    expect(m.parseCents('0.004', '.')).toBeNull();
+    expect(m.parseCents('-0.005', '.')).toBeNull();
     expect(m.parseCents('1,2,3', '.')).toBeNull();
     expect(m.parseCents('abc', '.')).toBeNull();
     expect(m.parseCents('', '.')).toBeNull();

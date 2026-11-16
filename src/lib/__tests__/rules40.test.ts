@@ -131,7 +131,7 @@ describe('40s: dates picked by default, on the day before, of and after every bo
 });
 
 describe('40t: tax rounding follows the official rules', () => {
-  const tax = (cents: number, bp: number) => totals([{ qtyMilli: 1000, unitCents: cents }], 0, bp).tax;
+  const tax = (cents: number, bp: number) => totals([{ qtyMilli: 1000, unitCents: cents }], 0, bp * 10).tax;
 
   // Streamlined Sales and Use Tax Agreement, Section 324 (Rounding Rule): carry the tax to the third decimal and round
   // up a cent whenever the third decimal is greater than four; sellers may compute on the item or the invoice.
@@ -144,7 +144,7 @@ describe('40t: tax rounding follows the official rules', () => {
 
   // SSUTA Library of Definitions, "sales price": discounts allowed by the seller are not part of the price taxed.
   it('a discount comes off before tax', () => {
-    const t = totals([{ qtyMilli: 1000, unitCents: 10000 }], 1000, 825);
+    const t = totals([{ qtyMilli: 1000, unitCents: 10000 }], 10_000, 8250);
     expect(t.tax).toBe(743n); // 8.25% of $90.00 = $7.425 -> $7.43
     expect(t.total).toBe(9743n);
   });

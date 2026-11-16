@@ -38,7 +38,7 @@ describe('money at the limits', () => {
 
   it('adds a thousand of the largest lines without losing a cent', () => {
     const lines = Array.from({ length: 1000 }, () => ({ qtyMilli: m.MAX_MILLI, unitCents: m.MAX_CENTS }));
-    const t = m.totals(lines, 0, 2500);
+    const t = m.totals(lines, 0, 25_000);
     const sub = 1000n * 100_000n * 10_000_000_000n;
     expect(t.subtotal).toBe(sub);
     expect(t.tax).toBe(sub / 4n);
@@ -51,12 +51,12 @@ describe('money at the limits', () => {
     expect(m.lineTotal(1500, 1)).toBe(2n); // 1.5 cents
     expect(m.lineTotal(1500, -1)).toBe(-2n);
     expect(m.lineTotal(1, 1)).toBe(0n);
-    const t = m.totals([{ qtyMilli: 1000, unitCents: -2000 }], 0, 1000);
+    const t = m.totals([{ qtyMilli: 1000, unitCents: -2000 }], 0, 10_000);
     expect(t.total).toBe(-2200n);
   });
 
   it('a 100% discount leaves nothing to tax', () => {
-    const t = m.totals([{ qtyMilli: 1000, unitCents: 9999 }], 10_000, 2000);
+    const t = m.totals([{ qtyMilli: 1000, unitCents: 9999 }], 100_000, 20_000);
     expect(t.discount).toBe(9999n);
     expect(t.tax).toBe(0n);
     expect(t.total).toBe(0n);

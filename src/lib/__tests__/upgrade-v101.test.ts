@@ -30,6 +30,18 @@ jest.mock('../storage', () => ({
   },
 }));
 
+type Raw = { business: Record<string, unknown>; docs: Record<string, unknown>[] } & Record<string, unknown>;
+/** 1.0.1 kept two-decimal rates (taxBp 825 = 8.25%); 1.0.2 keeps three (taxRate 8250), and adds an empty tax number. */
+function upgraded(old: Raw) {
+  const { defaultTaxBp, ...business } = old.business;
+  return {
+    ...old,
+    business: { ...business, defaultTaxRate: (defaultTaxBp as number) * 10, taxId: '' },
+    docs: old.docs.map(({ taxBp, discountBp, ...d }) => ({ ...d, taxRate: (taxBp as number) * 10, discountRate: (discountBp as number) * 10 })),
+  };
+}
+const renamed = (keys: string[]) => keys.map(k => k.replace(/Bp$/, 'Rate')).sort();
+
 async function open() {
   jest.resetModules();
   for (const k of Object.keys(mockFiles)) delete mockFiles[k];
@@ -48,8 +60,7 @@ describe('42c: upgrading from the live 1.0.1', () => {
     expect(s.repaired).toBe(0);
     const { v, ...old } = JSON.parse(SAVED);
     expect(v).toBe(1);
-    // the one change: 1.0.2 adds an empty tax number to the business
-    expect(s.data).toEqual({ ...old, business: { ...old.business, taxId: '' } });
+    expect(s.data).toEqual(upgraded(old));
     expect(s.sent).toEqual(['2026-11:INV-0001', '2026-11:INV-0002']);
   });
 
@@ -62,8 +73,8 @@ describe('42c: upgrading from the live 1.0.1', () => {
     const saved = JSON.parse(mockFiles['plainbill.json']!);
     const old = JSON.parse(SAVED);
     expect(saved.v).toBe(1);
-    expect(Object.keys(saved.business).sort()).toEqual(expect.arrayContaining(Object.keys(old.business).sort()));
-    expect(Object.keys(saved.docs[0]).sort()).toEqual(expect.arrayContaining(Object.keys(old.docs[0]).sort()));
+    expect(Object.keys(saved.business).sort()).toEqual(expect.arrayContaining(renamed(Object.keys(old.business))));
+    expect(Object.keys(saved.docs[0]).sort()).toEqual(expect.arrayContaining(renamed(Object.keys(old.docs[0]))));
   });
 
   it('the free sends already used in 1.0.1 still count', () => {
@@ -79,23 +90,24 @@ describe('42c: upgrading from the live 1.0.1', () => {
     const backup = require('../backup') as typeof import('../backup');
     const c = backup.readBackup(BACKUP);
     const { v: _v, lastId: _l, ...old } = JSON.parse(SAVED); // a backup never carried lastId: restore recomputes it
-    expect(c.data).toEqual({ ...old, business: { ...old.business, taxId: '' } });
+    expect(c.data).toEqual(upgraded(old));
     expect(c.sent).toEqual(['2026-11:INV-0001', '2026-11:INV-0002']);
   });
 
   it('every total in a two-decimal currency is the one 1.0.1 showed; the yen invoice is now whole yen', () => {
     const model = require('../model') as typeof import('../model');
     const backup = require('../backup') as typeof import('../backup');
-    const { v: _v, ...data } = JSON.parse(SAVED);
-    for (const doc of data.docs as import('../model').Doc[]) {
-      const now = String(model.docTotals(doc, data.items).total);
+    const { v: _v, ...raw } = JSON.parse(SAVED);
+    const data = upgraded(raw);
+    for (const doc of data.docs as unknown as import('../model').Doc[]) {
+      const now = String(model.docTotals(doc, raw.items).total);
       if (doc.currency === 'JPY') {
         expect(OLD_TOTALS[doc.number]).toBe('110550'); // ¥1,105.50 in 1.0.1: not payable
         expect(now).toBe('110600'); // ¥1,106 now
       } else expect(now).toBe(OLD_TOTALS[doc.number]);
     }
     const oldRows = CSV.split('\r\n');
-    const newRows = backup.csv(data).split('\r\n');
+    const newRows = backup.csv(data as unknown as import('../model').Data).split('\r\n');
     expect(newRows).toHaveLength(oldRows.length);
     newRows.forEach((r, i) => {
       if (!r.includes(',JPY,')) expect(r).toBe(oldRows[i]);

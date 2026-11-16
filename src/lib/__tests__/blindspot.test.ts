@@ -23,7 +23,7 @@ describe('B7/B12: currencies without decimals are billed in whole units', () => 
   // rounded once per invoice per rate (up, down or to nearest, the issuer's choice, applied consistently). A yen has
   // no smaller coin, so no yen figure on an invoice may carry sen.
   it('JPY: 10% of ¥1,005 is ¥101 (one rounding to the nearest yen), total ¥1,106', () => {
-    const t = m.totals([{ qtyMilli: 1000, unitCents: 100_500 }], 0, 1000, 'JPY');
+    const t = m.totals([{ qtyMilli: 1000, unitCents: 100_500 }], 0, 10_000, 'JPY');
     expect(t.tax).toBe(10_100n);
     expect(t.total).toBe(110_600n);
     expect(m.format(t.total, 'JPY', 'ja-JP')).toBe('￥1,106');
@@ -37,7 +37,7 @@ describe('B7/B12: currencies without decimals are billed in whole units', () => 
         { qtyMilli: 1000 + k, unitCents: 50 + k },
       ];
       for (const code of ['JPY', 'KRW', 'VND', 'CLP', 'ISK']) {
-        const t = m.totals(lines, (k * 37) % 10_000, (k * 53) % 3000, code);
+        const t = m.totals(lines, ((k * 37) % 10_000) * 10, ((k * 53) % 3000) * 10, code);
         for (const v of [t.subtotal, t.discount, t.tax, t.total]) expect(v % 100n).toBe(0n);
         const sum = lines.reduce((s, l) => s + m.lineTotal(l.qtyMilli, l.unitCents, code), 0n);
         expect(sum).toBe(t.subtotal);
@@ -47,7 +47,7 @@ describe('B7/B12: currencies without decimals are billed in whole units', () => 
   });
 
   it('KRW: 10% VAT on ₩12,345 is ₩1,235 (half up), never ₩1,234.50', () => {
-    const t = m.totals([{ qtyMilli: 1000, unitCents: 1_234_500 }], 0, 1000, 'KRW');
+    const t = m.totals([{ qtyMilli: 1000, unitCents: 1_234_500 }], 0, 10_000, 'KRW');
     expect(t.tax).toBe(123_500n);
     expect(m.format(t.total, 'KRW', 'en-US')).toBe('₩13,580');
   });
@@ -88,7 +88,7 @@ describe('B7/B12: currencies without decimals are billed in whole units', () => 
         { qtyMilli: 1 + k, unitCents: 1 + 3 * k },
       ];
       for (const code of ['USD', 'EUR', 'GBP', 'INR', undefined]) {
-        expect(m.totals(lines, (k * 37) % 10_000, (k * 53) % 3000, code)).toEqual(old(lines, (k * 37) % 10_000, (k * 53) % 3000));
+        expect(m.totals(lines, ((k * 37) % 10_000) * 10, ((k * 53) % 3000) * 10, code)).toEqual(old(lines, (k * 37) % 10_000, (k * 53) % 3000));
       }
     }
   });
@@ -96,7 +96,7 @@ describe('B7/B12: currencies without decimals are billed in whole units', () => 
   // Council Regulation (EC) No 1103/97, Article 5: amounts to be paid or accounted for are rounded to the nearest
   // cent; a result exactly half way is rounded up.
   it('EUR: EC Regulation 1103/97 article 5, half a cent rounds up', () => {
-    const tax = (net: number, bp: number) => m.totals([{ qtyMilli: 1000, unitCents: net }], 0, bp, 'EUR').tax;
+    const tax = (net: number, bp: number) => m.totals([{ qtyMilli: 1000, unitCents: net }], 0, bp * 10, 'EUR').tax;
     expect(tax(25, 1000)).toBe(3n); // 10% of €0.25 = 2.5 cents -> 3
     expect(tax(24, 1000)).toBe(2n); // 2.4 cents -> 2
     expect(tax(1050, 1900)).toBe(200n); // 19% of €10.50 = €1.995 -> €2.00

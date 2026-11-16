@@ -27,6 +27,9 @@ export function cacheText(fileName: string, text: string): string {
   return URL.createObjectURL(new Blob([text], { type: fileName.endsWith('.csv') ? 'text/csv' : 'application/json' }));
 }
 
+/** Browser preview: shared files are downloads, so there is nothing to clear. */
+export function clearOldShares(_now?: number) {}
+
 export function renameInCache(uri: string, _fileName: string): string {
   return uri;
 }

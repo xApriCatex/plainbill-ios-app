@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 
 import { readBackup, restored, type Contents } from './backup';
 import { DAMAGED_COPY, repairData } from './repair';
-import { deleteLogo, saveLogo } from './files';
+import { clearOldShares, deleteLogo, saveLogo } from './files';
 import { dayOf, emptyBusiness, type Data, type Kind } from './model';
 import { canBillIn } from './money';
 import * as ops from './ops';
@@ -167,6 +167,11 @@ export async function init() {
     }
   }
   await readSent();
+  try {
+    clearOldShares(); // shared PDFs, backups and spreadsheets more than a day old (rule 42p)
+  } catch {
+    // Housekeeping only; never stops the app opening.
+  }
   AppState.addEventListener('change', s => {
     if (s !== 'active') void saveNow();
     else {

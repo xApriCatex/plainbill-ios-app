@@ -84,3 +84,8 @@ Saved yen/won documents made with 1.0.1 now show totals up to one unit different
 Plainbill Android shares the backup format and still sums the old way. A 1.0.2 file saved with a rate like 8.875%,
 opened by 1.0.1 (only possible by a TestFlight downgrade), would read no tax; backups do not have this problem.
 A box holding "3.999" shows the field's usual "Not an amount" message; the wording was not checked on a phone.
+
+## Rules 42k-42q (42n, 42o, 42p; 42k, 42l, 42m, 42q covered above)
+- 42n n/a: invoices only, no costs.
+- 42o pass: the burst guard already ends when the clock moves back (rules40w test); other timers are setTimeout.
+- 42p fixed: the PDF, backup and spreadsheet copies written to the cache for sharing were never cleared and the privacy page did not name them. They now go in cache/share/<time> and are cleared after a day (or when dated ahead by a moved clock) on open and on each share (shareclean.ts, clearOldShares in files.native.ts); old loose copies in the cache root are cleared too. Privacy page names the copies and when they go (local edit, not pushed). Tests in rules42.test.ts; removing the clear call or the clock-back check each fails a test. Not checked on a phone. No database.

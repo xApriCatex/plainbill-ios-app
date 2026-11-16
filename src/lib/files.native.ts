@@ -1,5 +1,7 @@
 // On the phone: the logo lives as a file in the app's documents folder; files to share are made in the cache folder.
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
+
+import { legacyShare, staleShare } from './shareclean';
 
 /** Saves a logo picture (base64) and returns its file name. */
 export function saveLogo(base64: string, ext: string): string {
@@ -46,7 +48,7 @@ export async function logoDataUri(name: string | null): Promise<string | null> {
 
 /** Writes text to a file named [fileName] in the cache folder and returns its address, for the share sheet. */
 export function cacheText(fileName: string, text: string): string {
-  const f = new File(Paths.cache, fileName);
+  const f = new File(shareFolder(), fileName);
   if (f.exists) f.delete();
   f.create();
   f.write(text);
@@ -56,10 +58,29 @@ export function cacheText(fileName: string, text: string): string {
 /** Gives a printed PDF its proper name, so the email attachment reads "Invoice INV-0001 Acme.pdf". */
 export function renameInCache(uri: string, fileName: string): string {
   const src = new File(uri);
-  const dest = new File(Paths.cache, fileName);
+  const dest = new File(shareFolder(), fileName);
   if (dest.exists) dest.delete();
   src.move(dest);
   return dest.uri;
+}
+
+/** Deletes shared-file copies more than a day old (rule 42p), and any loose copies an earlier version left. */
+export function clearOldShares(now = Date.now()) {
+  const root = new Directory(Paths.cache, 'share');
+  if (root.exists) for (const e of root.list()) if (staleShare(e.name, now)) e.delete();
+  for (const e of new Directory(Paths.cache).list()) if (e instanceof File && legacyShare(e.name)) e.delete();
+}
+
+/** A fresh folder in the cache for one shared file, after clearing the old ones. */
+function shareFolder(now = Date.now()): Directory {
+  try {
+    clearOldShares(now);
+  } catch {
+    // Clearing is housekeeping: a file that cannot be removed now goes next time, and never stops a send.
+  }
+  const d = new Directory(Paths.cache, 'share', String(now));
+  d.create({ intermediates: true, idempotent: true });
+  return d;
 }
 
 export async function readPicked(uri: string): Promise<string> {

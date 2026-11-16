@@ -35,6 +35,7 @@ jest.mock('../files', () => ({
   logoDataUri: async () => null,
   logoBase64: async () => null,
   cacheText: (n: string) => n,
+  clearOldShares: () => {},
 }));
 let mockShared = true;
 let mockFullAfterShare = false;

@@ -29,9 +29,7 @@ export function deleteLogo(name: string | null) {
 export function clearOldLogos(keep: string[]) {
   for (const e of new Directory(Paths.document).list()) {
     if (!(e instanceof File) || !/^logo-\d+\.[a-z0-9]+$/i.test(e.name) || keep.includes(e.name)) continue;
-    try {
-      e.delete();
-    } catch {}
+    e.delete();
   }
 }
 

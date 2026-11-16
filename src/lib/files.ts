@@ -7,6 +7,9 @@ export function saveLogo(base64: string, ext: string): string {
 
 export function deleteLogo(_name: string | null) {}
 
+/** Browser preview: logos live inside the data, so there are no files to clear. */
+export function clearOldLogos(_keep: string[]) {}
+
 export function logoSrc(name: string | null): string | null {
   return name?.startsWith('data:') ? name : null;
 }

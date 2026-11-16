@@ -93,6 +93,25 @@ describe('on the phone: share files go to a dated folder and old ones are cleare
     disk.set('cache', { dir: true });
   });
 
+  // Rule 42w on the phone's files: logos nothing uses are removed at launch, one held open does not stop the rest, the
+  // kept ones and every other file stay.
+  it('42w: old logo files go at launch, the ones kept and other files stay, one held open does not stop the rest', () => {
+    disk.set('doc', { dir: true });
+    for (const n of ['logo-1.png', 'logo-2.jpg', 'logo-3.png', 'logo-4.png', 'plainbill.json', 'plainbill.damaged.json']) {
+      disk.set(`doc/${n}`, { dir: false });
+    }
+    held.add('doc/logo-1.png');
+    load().clearOldLogos(['logo-3.png', 'logo-2.jpg']);
+    expect([...disk.keys()].filter(k => k.startsWith('doc/')).sort()).toEqual(
+      ['doc/logo-1.png', 'doc/logo-2.jpg', 'doc/logo-3.png', 'doc/plainbill.damaged.json', 'doc/plainbill.json'],
+    );
+    held.clear();
+    load().clearOldLogos(['logo-3.png']);
+    expect(disk.has('doc/logo-1.png')).toBe(false);
+    expect(disk.has('doc/logo-2.jpg')).toBe(false);
+    expect(disk.has('doc/logo-3.png')).toBe(true);
+  });
+
   // Rule 42w: one old copy still held open by another app does not stop the rest going, and goes itself next time.
   it('42w: an old copy still open elsewhere does not stop the others being cleared, and goes once it is free', () => {
     disk.set('cache/share', { dir: true });

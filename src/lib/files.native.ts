@@ -21,6 +21,20 @@ export function deleteLogo(name: string | null) {
   } catch {}
 }
 
+/**
+ * Rule 42w: removes logo files nothing uses any more: an old logo whose delete failed, or a new one saved just before
+ * the app closed without keeping it. Read from the disk at each launch, so a failed delete is retried after a restart;
+ * names carry the time they were saved, so a newer logo never shares an old one's name.
+ */
+export function clearOldLogos(keep: string[]) {
+  for (const e of new Directory(Paths.document).list()) {
+    if (!(e instanceof File) || !/^logo-\d+\.[a-z0-9]+$/i.test(e.name) || keep.includes(e.name)) continue;
+    try {
+      e.delete();
+    } catch {}
+  }
+}
+
 /** What an <Image> can show. */
 export function logoSrc(name: string | null): string | null {
   if (!name) return null;

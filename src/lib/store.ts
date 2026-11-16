@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 
 import { readBackup, restored, type Contents } from './backup';
 import { DAMAGED_COPY, repairData } from './repair';
-import { clearOldShares, deleteLogo, saveLogo } from './files';
+import { clearOldLogos, clearOldShares, deleteLogo, saveLogo } from './files';
 import { dayOf, emptyBusiness, type Data, type Kind } from './model';
 import { canBillIn } from './money';
 import * as ops from './ops';
@@ -171,6 +171,17 @@ export async function init() {
     clearOldShares(); // shared PDFs, backups and spreadsheets more than a day old (rule 42p)
   } catch {
     // Housekeeping only; never stops the app opening.
+  }
+  // Logos nothing uses any more (rule 42w). Only when the book read back: an unreadable book may use any of them.
+  // The copy kept aside from a repaired file keeps its logo too.
+  if (!state.loadFailed) {
+    try {
+      const aside = await readText(DAMAGED_COPY);
+      const keep = [state.data.business.logo, ...(aside?.match(/logo-\d+\.[a-z0-9]+/gi) ?? [])];
+      clearOldLogos(keep.filter((n): n is string => !!n));
+    } catch {
+      // Housekeeping only: tried again at the next launch.
+    }
   }
   AppState.addEventListener('change', s => {
     if (s !== 'active') void saveNow();

@@ -36,7 +36,9 @@ jest.mock('../files', () => ({
   logoBase64: async () => null,
   cacheText: (n: string) => n,
   clearOldShares: () => {},
+  clearOldLogos: (keep: string[]) => mockLogoSweeps.push(keep),
 }));
+const mockLogoSweeps: string[][] = [];
 let mockShared = true;
 let mockFullAfterShare = false;
 let mockShares = 0;
@@ -533,6 +535,30 @@ describe('the file on the phone', () => {
 
   it('no file at all reads as a fresh start', async () => {
     expect(await load().readText('book.json')).toBeNull();
+  });
+});
+
+// Rule 42w: an old logo whose delete failed (or a new one the app closed before keeping) is cleared at the next launch,
+// keeping the logo in use and any logo the copy kept aside from a repaired file names; nothing when the book did not read.
+describe('42w: logo files nothing uses are cleared at launch', () => {
+  beforeEach(() => void (mockLogoSweeps.length = 0));
+
+  it('keeps the logo in use and the one the kept-aside copy names', async () => {
+    const store = freshStore();
+    const business = { ...require('../model').emptyBusiness(), logo: 'logo-2.png' };
+    mockFiles['plainbill.json'] = JSON.stringify({ v: 1, business, docs: [], items: [], clients: [] });
+    mockFiles['plainbill.damaged.json'] = JSON.stringify({ business: { logo: 'logo-1.jpg' } });
+    await store.init();
+    expect(store.getState().data.business.logo).toBe('logo-2.png');
+    expect(mockLogoSweeps).toEqual([['logo-2.png', 'logo-1.jpg']]);
+  });
+
+  it('a book that could not be read clears no logo', async () => {
+    const store = freshStore();
+    mockReadFails = true;
+    await store.init();
+    expect(store.getState().loadFailed).toBe(true);
+    expect(mockLogoSweeps).toEqual([]);
   });
 });
 

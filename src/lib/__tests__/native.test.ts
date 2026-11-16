@@ -555,7 +555,7 @@ describe('42w: logo files nothing uses are cleared at launch', () => {
 
   it('a book that could not be read clears no logo', async () => {
     const store = freshStore();
-    mockReadFails = true;
+    mockFiles['plainbill.json'] = '{"v":1,"business":{"logo":"logo-2.png"'; // cut off: it does not read
     await store.init();
     expect(store.getState().loadFailed).toBe(true);
     expect(mockLogoSweeps).toEqual([]);

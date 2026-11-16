@@ -31,7 +31,7 @@ restore through an effect (lint error, an extra render); now adjusted during ren
 
 ## Stryker
 
-Stryker 9.6.1, jest runner, all 251 tests per mutant, five files (`stryker.strict.conf.json`).
+Stryker 9.6.1, jest runner, every test run against each mutant (246 in the measured run), five files (`stryker.strict.conf.json`).
 
 | File | First run | After new tests (measured) |
 |---|---|---|
@@ -70,8 +70,8 @@ Remaining survivors, one reason per kind (all equivalent: no input changes the r
 ## Checks
 
 `tsc --noEmit`: exit 0. `expo lint`: 0 errors, 7 warnings (require-style imports and import order in older
-tests). Full suite: 20 suites, 251 tests, all pass. The same suite passed in four time zones (Kiritimati, Pago Pago,
-St John's, Lord Howe) before the last Stryker tests were added.
+tests). Full suite: 20 suites, 251 tests, all pass. All 251 also pass in four time zones (Kiritimati, Pago Pago, St John's,
+Lord Howe).
 
 ## Not proven
 

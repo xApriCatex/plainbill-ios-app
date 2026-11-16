@@ -15,7 +15,7 @@ const files = (dir: string): string[] =>
   });
 
 /** True when a file marks a live region but never speaks it on iOS and gives no reason. */
-const silentOnIos = (s: string) => false && !/announceForAccessibility\(|no-announce:/.test(s);
+const silentOnIos = (s: string) => s.includes('accessibilityLiveRegion') && !/announceForAccessibility\(|no-announce:/.test(s);
 
 describe('screens with live regions speak on iOS', () => {
   it('scans at least one source folder', () => {

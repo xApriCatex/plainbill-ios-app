@@ -91,22 +91,34 @@ export async function refresh() {
 let connecting: Promise<boolean> | null = null;
 let listening = false;
 
-function listen(kit: typeof IAP) {
-  if (listening) return;
+/** Registers the store listeners once. False when the store module refused them (its native half is missing). */
+function listen(kit: typeof IAP): boolean {
+  if (listening) return true;
+  // Rule 42w: if the second listener fails after the first took, the first is taken back, so each retry starts clean
+  // instead of adding another purchase listener (one purchase would then be handled twice).
+  let bought: { remove(): void } | undefined;
+  try {
+    bought = kit.purchaseUpdatedListener(async p => {
+      if (p.productId !== SKU) return;
+      grant();
+      try {
+        await kit.finishTransaction({ purchase: p, isConsumable: false });
+      } catch {}
+    });
+    kit.purchaseErrorListener(e =>
+      set({ busy: false, error: e.code === kit.ErrorCode.UserCancelled ? null : e.message || NO_STORE }),
+    );
+  } catch {
+    try {
+      bought?.remove();
+    } catch {}
+    return false;
+  }
   listening = true;
   AppState.addEventListener('change', s => {
     if (s === 'active') refresh();
   });
-  kit.purchaseUpdatedListener(async p => {
-    if (p.productId !== SKU) return;
-    grant();
-    try {
-      await kit.finishTransaction({ purchase: p, isConsumable: false });
-    } catch {}
-  });
-  kit.purchaseErrorListener(e =>
-    set({ busy: false, error: e.code === kit.ErrorCode.UserCancelled ? null : e.message || NO_STORE }),
-  );
+  return true;
 }
 
 function connect(): Promise<boolean> {
@@ -114,10 +126,10 @@ function connect(): Promise<boolean> {
   if (!kit) return Promise.resolve(false);
   if (!connecting) {
     connecting = (async () => {
-      listen(kit);
       let ok = false;
       try {
-        ok = (await kit.initConnection()) !== false;
+        // A store that refuses its listeners counts as no store (never a connection that stays broken for good).
+        ok = listen(kit) && (await kit.initConnection()) !== false;
       } catch {
         ok = false;
       }

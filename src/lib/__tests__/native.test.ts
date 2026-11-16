@@ -73,6 +73,10 @@ type Kit = {
   release?: (found?: { productId: string }[]) => void;
   /** Every call the app made into StoreKit, so a test can prove the native call really happened (rule 42b). */
   calls: [string, unknown?][];
+  /** The store module refuses its second listener (native half missing) until set back to false. */
+  errorListenerThrows?: boolean;
+  /** Purchase listeners currently registered with the store. */
+  purchaseListeners?: number;
 };
 const kit: Kit = { owned: false, connects: true, restoreThrows: false, calls: [] };
 jest.mock('expo-iap', () => ({
@@ -105,8 +109,16 @@ jest.mock('expo-iap', () => ({
     kit.calls.push(['requestPurchase', a]);
     if (kit.buyThrows) throw kit.buyThrows;
   },
-  purchaseUpdatedListener: (f: Kit['onPurchase']) => (kit.onPurchase = f),
-  purchaseErrorListener: (f: Kit['onError']) => (kit.onError = f),
+  purchaseUpdatedListener: (f: Kit['onPurchase']) => {
+    kit.onPurchase = f;
+    kit.purchaseListeners = (kit.purchaseListeners ?? 0) + 1;
+    return { remove: () => void (kit.purchaseListeners = (kit.purchaseListeners ?? 1) - 1) };
+  },
+  purchaseErrorListener: (f: Kit['onError']) => {
+    if (kit.errorListenerThrows) throw new Error('native module missing');
+    kit.onError = f;
+    return { remove() {} };
+  },
 }), { virtual: true });
 
 function freshUnlock(cached: string | null = null) {
@@ -118,6 +130,7 @@ function freshUnlock(cached: string | null = null) {
   Object.assign(kit, {
     owned: false, connects: true, restoreThrows: false, onPurchase: undefined, onError: undefined, calls: [],
     buyThrows: undefined, products: undefined, ownedIds: undefined, n: { init: 0, asked: [], fetch: 0 },
+    errorListenerThrows: false, purchaseListeners: 0,
   });
   const SKU = require('../unlock-common').SKU as string;
   const u = require('../unlock.native') as typeof import('../unlock.native');
@@ -1000,6 +1013,23 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0][0]).toBe('change');
     spy.mockRestore();
+  });
+
+  // Rule 42w: a store module that takes the purchase listener but refuses the next one leaves nothing half set up:
+  // the tap says "no store" (never hangs or throws for good), and a later try that works has exactly one listener.
+  it('42w: a store that refuses its listeners half-way counts as no store, and a retry does not pile up listeners', async () => {
+    const { u } = freshUnlock();
+    kit.errorListenerThrows = true;
+    await u.startUnlock();
+    expect(u._state()).toMatchObject({ status: 'free', product: 'failed' });
+    await u.buy();
+    expect(u._state()).toMatchObject({ busy: false, error: NO_STORE });
+    expect(await u.restore()).toBe('failed');
+    expect(kit.purchaseListeners).toBe(0);
+    kit.errorListenerThrows = false;
+    kit.owned = true;
+    expect(await u.restore()).toBe('restored');
+    expect(kit.purchaseListeners).toBe(1);
   });
 
   it('a connection that throws counts as no store', async () => {

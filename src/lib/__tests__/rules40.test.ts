@@ -149,16 +149,46 @@ describe('40t: tax rounding follows the official rules', () => {
     expect(t.total).toBe(9743n);
   });
 
-  // HMRC VAT Notice 700, 17.5.1: VAT worked out on a line may be rounded to the nearest 1p. Plainbill charges one rate
-  // on the whole invoice, so that is one line; the result is never more than a penny from the exact VAT.
-  it('UK VAT: HMRC Notice 700 paragraph 17.5.1, nearest penny', () => {
-    expect(tax(1999, 2000)).toBe(400n); // 20% of £19.99 = £3.998 -> £4.00
-    expect(tax(1234, 2000)).toBe(247n); // £2.468 -> £2.47
-    expect(tax(1232, 500)).toBe(62n); // 5% of £12.32 = £0.616 -> £0.62
-    for (let c = 1; c < 3000; c += 37) {
-      const exact = (c * 2000) / 10000;
-      expect(Math.abs(Number(tax(c, 2000)) - exact)).toBeLessThanOrEqual(0.5);
+  // HMRC VAT Notice 700 (gov.uk/guidance/vat-guide-notice-700), section 17, read 2026-11-16:
+  //  17.5   "You may round down the total VAT payable on all goods and services shown on a VAT invoice to a whole
+  //         penny." (a concession for invoice traders)
+  //  17.5.1 VAT worked out per line may go down to 0.1p, or to the nearest 1p or 0.5p ("86.76 pence would be rounded
+  //         up to 87 pence"), consistently; the invoice total may then be rounded down.
+  //  17.5.2 per-unit VAT (price lists): n/a, Plainbill shows no VAT per unit.
+  //  17.6   retailers may round each calculation up or down.
+  // Plainbill works VAT once on the whole (discounted) invoice and rounds to the nearest penny, half up. That is the
+  // 17.5.1 rounding applied at invoice level: never more than 0.5p from the exact VAT, and either the 17.5 rounded-down
+  // figure or exactly 1p above it (never below what HMRC allows, never 1p over the exact amount). The 17.5 concession
+  // itself (always round down) is NOT what Plainbill does: see the open note in research/BLINDSPOT-PLAINBILL.md.
+  it('UK VAT: HMRC Notice 700 section 17, nearest penny on the invoice', () => {
+    expect(tax(1999, 2000)).toBe(400n); // 20% of £19.99 = 399.8p: 17.5 allows 399p; Plainbill shows £4.00
+    expect(tax(1234, 2000)).toBe(247n); // 246.8p -> 247p (17.5 would allow 246p)
+    expect(tax(1232, 500)).toBe(62n); // 5% of £12.32 = 61.6p -> 62p
+    expect(tax(1221, 2000)).toBe(244n); // 244.2p -> 244p, the same as 17.5's round-down
+    expect(tax(1000, 2000)).toBe(200n); // exact: no rounding at all
+    expect(totals([{ qtyMilli: 1000, unitCents: 1000 }], 0, 8676).tax).toBe(87n); // 17.5.1's own example: 86.76p -> 87p
+    expect(totals([{ qtyMilli: 1000, unitCents: 1000 }], 0, 8650).tax).toBe(87n); // exactly half a penny goes up
+    for (let c = 1; c < 30000; c += 7) {
+      for (const bp of [2000, 500]) {
+        const exactTenths = c * bp; // VAT in 1/10000 of a penny
+        const down = BigInt(Math.floor(exactTenths / 10000)); // 17.5's rounded-down VAT
+        const got = tax(c, bp);
+        expect(got === down || got === down + 1n).toBe(true);
+        expect(Math.abs(Number(got) * 10000 - exactTenths)).toBeLessThanOrEqual(5000);
+      }
     }
+  });
+
+  // Notice 700 section 17.5: the VAT is on what the customer pays, so a discount comes off before VAT, and the VAT is
+  // worked once on the invoice, not per line and then summed (two lines of 0.4p VAT give 1p, not 0p).
+  it('UK VAT: worked once on the discounted invoice total', () => {
+    const t = totals([{ qtyMilli: 1000, unitCents: 2 }, { qtyMilli: 1000, unitCents: 2 }], 0, 20000);
+    expect(t.tax).toBe(1n); // 20% of 4p = 0.8p -> 1p; per line it would be 0p + 0p
+    const d = totals([{ qtyMilli: 3000, unitCents: 1999 }], 10_000, 20000); // 3 x £19.99, 10% off, 20% VAT
+    expect(d.subtotal).toBe(5997n);
+    expect(d.discount).toBe(600n); // 599.7p -> 600p
+    expect(d.tax).toBe(1079n); // 20% of £53.97 = 1079.4p -> 1079p
+    expect(d.total).toBe(6476n);
   });
 });
 

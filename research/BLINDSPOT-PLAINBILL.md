@@ -89,3 +89,9 @@ A box holding "3.999" shows the field's usual "Not an amount" message; the wordi
 - 42n n/a: invoices only, no costs.
 - 42o pass: the burst guard already ends when the clock moves back (rules40w test); other timers are setTimeout.
 - 42p fixed: the PDF, backup and spreadsheet copies written to the cache for sharing were never cleared and the privacy page did not name them. They now go in cache/share/<time> and are cleared after a day (or when dated ahead by a moved clock) on open and on each share (shareclean.ts, clearOldShares in files.native.ts); old loose copies in the cache root are cleared too. Privacy page names the copies and when they go (local edit, not pushed). Tests in rules42.test.ts; removing the clear call or the clock-back check each fails a test. Not checked on a phone. No database.
+
+## Rules 41w-41z
+- 41w pass: sends are tied to the era and the same record, and pending saves are flushed before the PDF is made; restore rolls back on a failed save.
+- 41x pass: totals are BigInt with per-line and per-document limits; no setting narrows a range.
+- 41y fixed: a backup could carry values the app's own loader repairs or drops on the next launch (a currency that is not a three-letter code, a blank document number, a negative edit time, a zero estimate link), so a restore could quietly change or lose invoices later. The backup reader now refuses anything repairData would touch, before anything is replaced (backup.ts); rules41.test.ts covers each case and a save-then-reopen round trip, and fails with the check removed. Not covered: a backup's logo has no size limit (nor does the app's own file).
+- 41z fixed: the live-region and calendar-pin scans now have both-ways tests. The calendar scan read one line at a time, so a format with its options on the next line slipped past; it now reads each statement and also catches toLocaleDateString. Each fails with its detector disabled.

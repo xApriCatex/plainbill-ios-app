@@ -59,7 +59,13 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 // ---------- the App Store purchase ----------
 type Kit = {
   owned: boolean | 'throws' | 'hang';
-  connects: boolean;
+  connects: boolean | 'throws';
+  /** What requestPurchase throws, if anything; what fetchProducts answers (default: the real product). */
+  buyThrows?: { code?: string; message?: string };
+  products?: 'throws' | { id: string; displayPrice: string }[];
+  /** Products the account owns (default: Unlimited when owned is true). */
+  ownedIds?: string[];
+  n?: { init: number; asked: unknown[]; fetch: number };
   restoreThrows: boolean;
   onPurchase?: (p: { productId: string }) => void;
   onError?: (e: { code: string; message?: string }) => void;
@@ -70,8 +76,14 @@ type Kit = {
 const kit: Kit = { owned: false, connects: true, restoreThrows: false, calls: [] };
 jest.mock('expo-iap', () => ({
   ErrorCode: { UserCancelled: 'user-cancelled' },
-  initConnection: async () => kit.connects,
-  getAvailablePurchases: () => {
+  initConnection: async () => {
+    if (kit.n) kit.n.init++;
+    if (kit.connects === 'throws') throw new Error('no store');
+    return kit.connects;
+  },
+  getAvailablePurchases: (a: unknown) => {
+    kit.n?.asked.push(a);
+    if (kit.ownedIds) return Promise.resolve(kit.ownedIds.map(productId => ({ productId })));
     if (kit.owned === 'throws') return Promise.reject(new Error('no store'));
     if (kit.owned === 'hang') return new Promise(r => (kit.release = found => r(found ?? [])));
     return Promise.resolve(kit.owned ? [{ productId: 'app.plainbill.unlimited' }] : []);
@@ -83,9 +95,14 @@ jest.mock('expo-iap', () => ({
     kit.calls.push(['restorePurchases']);
     if (kit.restoreThrows) throw new Error('sync failed');
   },
-  fetchProducts: async () => [{ id: 'app.plainbill.unlimited', displayPrice: '$4.99' }],
+  fetchProducts: async () => {
+    if (kit.n) kit.n.fetch++;
+    if (kit.products === 'throws') throw new Error('no store');
+    return kit.products ?? [{ id: 'app.plainbill.unlimited', displayPrice: '$4.99' }];
+  },
   requestPurchase: async (a: unknown) => {
     kit.calls.push(['requestPurchase', a]);
+    if (kit.buyThrows) throw kit.buyThrows;
   },
   purchaseUpdatedListener: (f: Kit['onPurchase']) => (kit.onPurchase = f),
   purchaseErrorListener: (f: Kit['onError']) => (kit.onError = f),
@@ -97,7 +114,10 @@ function freshUnlock(cached: string | null = null) {
   mockSecretReads = 'ok';
   mockSecretWrites = 'ok';
   if (cached !== null) mockSecrets.unlimited = cached;
-  Object.assign(kit, { owned: false, connects: true, restoreThrows: false, onPurchase: undefined, onError: undefined, calls: [] });
+  Object.assign(kit, {
+    owned: false, connects: true, restoreThrows: false, onPurchase: undefined, onError: undefined, calls: [],
+    buyThrows: undefined, products: undefined, ownedIds: undefined, n: { init: 0, asked: [], fetch: 0 },
+  });
   const SKU = require('../unlock-common').SKU as string;
   const u = require('../unlock.native') as typeof import('../unlock.native');
   return { u, SKU, status: () => (u.isUnlimited() ? 'owned' : 'free') };
@@ -921,5 +941,184 @@ describe('42b: the native calls really happen', () => {
     expect(shares).toEqual([{ url: 'cache/a.pdf', title: 'Invoice' }]);
     answer = rn.Share.dismissedAction;
     expect(await sh.shareFile('cache/a.pdf', 'a.pdf', 'Invoice')).toBe(false);
+  });
+});
+
+// Stryker survivors in unlock.native.ts (B3): each test below fails on a mutant that used to live.
+describe('Unlimited on the phone: the details the screen reads', () => {
+  const NO_STORE = "Couldn't reach the App Store. Check your connection and try again.";
+  const buys = () => kit.calls.filter(c => c[0] === 'requestPurchase').length;
+
+  it('before anything is asked the screen shows "checking", no price, nothing busy', () => {
+    const { u } = freshUnlock();
+    expect(u._state()).toEqual({ status: 'checking', price: null, product: 'loading', busy: false, error: null });
+  });
+
+  it('no store at start: "free", not stuck on "checking"; a store that says "not owned" too', async () => {
+    let { u } = freshUnlock();
+    kit.connects = false;
+    await u.startUnlock();
+    expect(u._state().status).toBe('free');
+    ({ u } = freshUnlock());
+    await u.startUnlock();
+    expect(u._state().status).toBe('free');
+  });
+
+  it('asks StoreKit for active purchases of this product only, and finishes each one', async () => {
+    let { u } = freshUnlock();
+    kit.ownedIds = ['some.other.app'];
+    await u.startUnlock();
+    expect(u.isUnlimited()).toBe(false);
+    expect(kit.n!.asked[0]).toEqual({ onlyIncludeActiveItemsIOS: true });
+    ({ u } = freshUnlock());
+    kit.ownedIds = ['app.plainbill.unlimited'];
+    await u.startUnlock();
+    expect(u.isUnlimited()).toBe(true);
+    expect(kit.calls).toContainEqual(['finishTransaction', { purchase: { productId: 'app.plainbill.unlimited' }, isConsumable: false }]);
+  });
+
+  it('starting twice asks the store once; one connection serves every later tap', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    await u.startUnlock();
+    await u.restore();
+    await u.buy();
+    expect(kit.n!.init).toBe(1);
+    expect(kit.n!.fetch).toBe(1);
+  });
+
+  it('a failed connection does not add a second app-return listener when it is tried again', async () => {
+    const { u } = freshUnlock();
+    const RN = require('react-native') as typeof import('react-native');
+    const spy = jest.spyOn(RN.AppState, 'addEventListener').mockImplementation((() => ({ remove() {} })) as never);
+    kit.connects = false;
+    await u.startUnlock();
+    await u.restore();
+    expect(kit.n!.init).toBe(3);
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+
+  it('a connection that throws counts as no store', async () => {
+    const { u } = freshUnlock();
+    kit.connects = 'throws';
+    await u.startUnlock();
+    expect(u._state().product).toBe('failed');
+    await u.buy();
+    expect(u._state().error).toBe(NO_STORE);
+  });
+
+  it('the price: loading while asked, failed when the product is missing or the ask throws', async () => {
+    let { u } = freshUnlock();
+    kit.products = [{ id: 'some.other.app', displayPrice: '$1.00' }];
+    await u.startUnlock();
+    expect(u._state().product).toBe('failed');
+    expect(u._state().price).toBeNull();
+    ({ u } = freshUnlock());
+    kit.products = 'throws';
+    await u.startUnlock();
+    expect(u._state().product).toBe('failed');
+    ({ u } = freshUnlock());
+    kit.connects = false;
+    await u.startUnlock();
+    kit.connects = true;
+    const asked = u.loadPrice();
+    expect(u._state().product).toBe('loading');
+    await asked;
+    expect(u._state().product).toBe('ready');
+  });
+
+  it('buy with no store: plain message, not busy, and no purchase sheet', async () => {
+    const { u } = freshUnlock();
+    kit.connects = false;
+    await u.startUnlock();
+    await u.buy();
+    expect(u._state()).toMatchObject({ busy: false, error: NO_STORE });
+    expect(buys()).toBe(0);
+  });
+
+  it('a second tap on Buy while the sheet is up does nothing', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    const first = u.buy();
+    expect(u._state()).toMatchObject({ busy: true, error: null });
+    await first;
+    await u.buy();
+    expect(buys()).toBe(1);
+  });
+
+  it('Buy failing by throwing: cancel is silent, a message is shown, no message means the plain one', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    kit.buyThrows = { code: 'user-cancelled', message: 'cancelled' };
+    await u.buy();
+    expect(u._state()).toMatchObject({ busy: false, error: null });
+    kit.buyThrows = { code: 'network', message: 'Network down' };
+    await u.buy();
+    expect(u._state()).toMatchObject({ busy: false, error: 'Network down' });
+    u.clearError();
+    expect(u._state().error).toBeNull();
+    kit.buyThrows = { code: 'network' };
+    await u.buy();
+    expect(u._state()).toMatchObject({ busy: false, error: NO_STORE });
+    // a bare throw with nothing in it still shows the plain message
+    kit.buyThrows = undefined;
+    const iap = require('expo-iap');
+    const spy = jest.spyOn(iap, 'requestPurchase').mockRejectedValueOnce(undefined as never);
+    await u.buy();
+    expect(u._state()).toMatchObject({ busy: false, error: NO_STORE });
+    spy.mockRestore();
+  });
+
+  it('a throw after the purchase already landed leaves it unlocked with no error', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    const iap = require('expo-iap');
+    const spy = jest.spyOn(iap, 'requestPurchase').mockImplementationOnce((async () => {
+      kit.onPurchase!({ productId: 'app.plainbill.unlimited' });
+      throw { code: 'network', message: 'late' };
+    }) as never);
+    await u.buy();
+    expect(u._state()).toMatchObject({ status: 'owned', busy: false, error: null });
+    spy.mockRestore();
+  });
+
+  it('a purchase from the store listener clears busy and any error', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    await u.buy();
+    expect(u._state().busy).toBe(true);
+    kit.onPurchase!({ productId: 'app.plainbill.unlimited' });
+    expect(u._state()).toMatchObject({ status: 'owned', busy: false, error: null });
+  });
+
+  it('restore is busy while asking, not after; a later tap asks Apple again', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    const r = u.restore();
+    expect(u._state()).toMatchObject({ busy: true, error: null });
+    await r;
+    expect(u._state().busy).toBe(false);
+    await u.restore();
+    expect(kit.calls.filter(c => c[0] === 'restorePurchases')).toHaveLength(2);
+  });
+
+  it('the app without the store library: free, price failed, buy says no store, restore failed', async () => {
+    jest.resetModules();
+    jest.doMock('expo-iap', () => {
+      throw new Error('not linked');
+    }, { virtual: true });
+    const u = require('../unlock.native') as typeof import('../unlock.native');
+    await u.startUnlock();
+    expect(u._state()).toMatchObject({ status: 'free', product: 'failed' });
+    await u.buy();
+    expect(u._state().error).toBe(NO_STORE);
+    expect(await u.restore()).toBe('failed');
+  });
+
+  it('the website link the app shows is the real site', () => {
+    const c = require('../unlock-common') as typeof import('../unlock-common');
+    expect(c.SITE).toBe('https://xapricatex.github.io/plainbill/');
+    expect(c.PRIVACY).toBe('https://xapricatex.github.io/plainbill/privacy.html');
   });
 });

@@ -98,7 +98,7 @@ export function isoDay(day: number): string {
 
 export function showDay(day: number, locale?: string): string {
   try {
-    return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
+    return new Intl.DateTimeFormat(locale, { calendar: 'gregory', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
       new Date(day * 86_400_000),
     );
   } catch {

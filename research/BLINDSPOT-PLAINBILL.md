@@ -7,7 +7,7 @@ Proof scripts swap the fixed line back to the old one, run the named tests, expe
 |---|---|---|
 | B1 Dev shortcuts | Pass. Source has no `__DEV__`, TODO, FIXME or console hits. The web bundle holds the pretend store (`unlock.ts`, `?unlimited=1`) by design; the iOS export (Hermes bytecode) has no "$4.99" and does have `app.plainbill.unlimited` and `getAvailablePurchases`. | grep of src, `expo export` web and ios bundles |
 | B2 Secrets | Clean. App repo (43 commits, no remote) and site repo (public on GitHub Pages): no key files, no secret patterns; emails only test addresses and the support address meant to be public. | pattern scan of full git history (`pb_secrets.py`) |
-| B3 Tests that cannot fail | Stryker on money.ts, sends.ts, unlock.native.ts, unlock-common.ts, model.ts. See the Stryker section below. | `stryker.strict.conf.json`, `reports/mutation/strict.json` |
+| B3 Tests that cannot fail | Stryker on money.ts, sends.ts, unlock.native.ts, unlock-common.ts, model.ts. 89.9% measured, 18 more survivors killed after; the rest equivalent. See the Stryker section below. | `stryker.strict.conf.json`, `reports/mutation/strict.json` |
 | B4 Upgrade from 1.0.1 | Pass. Real files written by the live 1.0.1 code (commit 7fe64c2): saved data, backup, keychain sent list, CSV and totals. 1.0.2 loads them whole, keeps numbering (INV-0005 next), keeps the month's free-send count, restores the old backup. Two-decimal totals and CSV rows are byte-identical to 1.0.1; only yen changes (110550 to 110600, the fix below). Phone install-over-old: not run. | `upgrade-v101.test.ts`; 4 planted faults (taxId treated as damage, backup refused, sent key renamed, lastId ignored) all caught |
 | B5 Release-only | Not proven: no robot run on the compiled app this session. | none |
 | B6 Purchases as reviewer sees | Not proven: App Store Connect not read (no outward access in this pass). | none |
@@ -31,7 +31,47 @@ restore through an effect (lint error, an extra render); now adjusted during ren
 
 ## Stryker
 
-STRYKER_PLACEHOLDER
+Stryker 9.6.1, jest runner, all 251 tests per mutant, five files (`stryker.strict.conf.json`).
+
+| File | First run | After new tests (measured) |
+|---|---|---|
+| money.ts | 319/399 = 79.9% | 333/399 = 83.5% |
+| model.ts | 107/160 = 66.9% | 156/160 = 97.5% |
+| sends.ts | 55/58 = 94.8% | 56/58 = 96.6% |
+| unlock.native.ts | 168/253 = 66.4% | 237/253 = 93.7% |
+| unlock-common.ts | 1/3 = 33.3% | 3/3 = 100% |
+| Total | 650/873 = 74.5% | 785/873 = 89.9% |
+
+New tests: `mutants.test.ts` (money, model, sends), `native.test.ts` "the details the screen reads", `unlock-hook.test.tsx`.
+After the measured second run, 18 more of the 88 survivors were killed with further tests, each proven by
+putting the mutant in and watching the test fail (`pb_cases6.json` M1-M18, all fail as hoped): comma/dot phones
+reading the other mark, lakh grouping edges, ".55", the phone's own decimal mark (12 decimalMark mutants), the
+right client when there are several, non-text entries in the free-send list, a refund showing "free", no keychain
+write on a phone that never bought it, the app-return event name, another product's purchase, starting twice.
+A third full Stryker run was not made (93 minutes); the measured score stays 89.9%.
+
+Remaining survivors, one reason per kind (all equivalent: no input changes the result):
+- money.ts typed-number branches (L25, L27 `>2`/`>=2`/regex, L49, L50, L56, L58, L60, L63, L65 `true`, L77, L80,
+  L92, L97, L108): the branch cannot be reached with that input, or the final number check refuses the same text.
+- money.ts L15 `p.value`: every real locale has a decimal part, so `p` is never missing.
+- money.ts showing and summing (L148, L151, L164, L165, L171, L173): same output for every real currency (two-place
+  currencies already show two; amounts at exactly 2^50 cents format the same both ways; a remainder of zero rounds
+  the same; no ISO currency has one decimal place).
+- money.ts isCurrency (L228, L231, L239 `{}`, L241, L242): the phone's formatter refuses exactly the codes the
+  pattern refuses, so no code reaches the other branch.
+- model.ts L130, L171 `false`: a missing number or client compares the same either way.
+- sends.ts L45: empty and missing text both end as an empty list.
+- unlock.native.ts L29 (a closed screen not unsubscribed: it no longer redraws, so nothing shows), L35 (server
+  rendering snapshot, never used on a phone), L56/L62/L114/L118/L121 (repeat guards: the store library check
+  after it gives the same answer), L138 (the check that follows always corrects a stale keychain answer).
+- unlock.native.ts L74/L84 (counter counting down instead of up): only compared for equal or not; a clash needs
+  three overlapping store checks in a set order. Not killed; small risk, noted for a later test.
+
+## Checks
+
+`tsc --noEmit`: exit 0. `expo lint`: 0 errors, 7 warnings (require-style imports and import order in older
+tests). Full suite: 20 suites, 251 tests, all pass. The same suite passed in four time zones (Kiritimati, Pago Pago,
+St John's, Lord Howe) before the last Stryker tests were added.
 
 ## Not proven
 

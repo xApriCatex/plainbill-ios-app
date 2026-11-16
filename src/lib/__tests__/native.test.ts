@@ -981,6 +981,7 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     const { u } = freshUnlock();
     await u.startUnlock();
     await u.startUnlock();
+    expect(kit.n!.asked).toHaveLength(1);
     await u.restore();
     await u.buy();
     expect(kit.n!.init).toBe(1);
@@ -996,6 +997,7 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     await u.restore();
     expect(kit.n!.init).toBe(3);
     expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][0]).toBe('change');
     spy.mockRestore();
   });
 
@@ -1081,6 +1083,22 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     await u.buy();
     expect(u._state()).toMatchObject({ status: 'owned', busy: false, error: null });
     spy.mockRestore();
+  });
+
+  it('a purchase of some other product unlocks nothing', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    kit.onPurchase!({ productId: 'some.other.app' });
+    expect(u.isUnlimited()).toBe(false);
+  });
+
+  it('a refund shows "free"; a phone that never had it writes nothing to the keychain', async () => {
+    let { u } = freshUnlock('1');
+    await u.startUnlock();
+    expect(u._state().status).toBe('free');
+    ({ u } = freshUnlock());
+    await u.startUnlock();
+    expect(mockSecrets.unlimited).toBeUndefined();
   });
 
   it('a purchase from the store listener clears busy and any error', async () => {

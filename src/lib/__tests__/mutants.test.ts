@@ -2,6 +2,7 @@
 // Stryker survivors in money.ts, model.ts and sends.ts (B3): each test below fails on a mutant that used to live.
 import {
   bpFromRate,
+  decimalMark,
   canBillIn,
   editText,
   format,
@@ -63,6 +64,23 @@ describe('typed amounts: the edges', () => {
   it('a comma is a thousands mark on a phone that writes a dot for decimals', () => {
     expect(parseCents('1,250', '.')).toBe(125_000);
     expect(parseCents('1,25,000', '.')).toBe(12_500_000);
+  });
+  it('a dot phone and a comma phone each read the other mark when it can only mean one thing', () => {
+    expect(parseCents('1.5', ',')).toBe(150);
+    expect(parseCents('1.250.000', '.')).toBeNull();
+    expect(parseCents('1,250,000', ',')).toBeNull();
+    expect(parseCents('.55')).toBe(55);
+  });
+  it('Indian lakh groups: only twos then a last three, with one or two digits in front', () => {
+    expect(parseCents('12,34,567', '.')).toBe(123_456_700);
+    expect(parseCents('1,2,345', '.')).toBeNull();
+    expect(parseCents('1,25,00', '.')).toBeNull();
+    expect(parseCents('1,25,5,000', '.')).toBeNull();
+  });
+  it('the phone own decimal mark', () => {
+    expect(decimalMark('de-DE')).toBe(',');
+    expect(decimalMark('en-US')).toBe('.');
+    expect(decimalMark('!!')).toBe('.');
   });
   it('trailing zeros past the field are fine, real digits are not', () => {
     expect(parseCents('3.9900')).toBe(399);
@@ -230,6 +248,7 @@ describe('the document model', () => {
     const live: Client = { id: 1, name: 'Live Ltd', email: '', phone: '', address: '' };
     expect(shownClient(doc({ clientId: 1, snapName: 'Old Ltd' }), [live])?.name).toBe('Live Ltd');
     expect(shownClient(doc({ clientId: 1, status: 'SENT', snapName: 'Old Ltd' }), [live])?.name).toBe('Old Ltd');
+    expect(shownClient(doc({ clientId: 2 }), [live, { ...live, id: 2, name: 'Second' }])?.name).toBe('Second');
     for (const f of ['snapName', 'snapEmail', 'snapPhone', 'snapAddress'] as const) {
       expect([f, shownClient(doc({ clientId: 1, status: 'SENT', [f]: '  ' }), [live])?.name]).toEqual([f, 'Live Ltd']);
     }
@@ -262,5 +281,6 @@ describe('the free-send list as saved', () => {
     expect(parseSent('')).toEqual([]);
     expect(parseSent('{"a":1}')).toEqual([]);
     expect(parseSent('not json')).toEqual([]);
+    expect(parseSent('[["2026-11:INV-0001"]]')).toEqual([]);
   });
 });

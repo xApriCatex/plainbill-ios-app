@@ -125,18 +125,20 @@ function connect(): Promise<boolean> {
   const kit = iap;
   if (!kit) return Promise.resolve(false);
   if (!connecting) {
-    connecting = (async () => {
-      let ok = false;
+    const attempt = (async () => {
       try {
         // A store that refuses its listeners counts as no store (never a connection that stays broken for good).
-        ok = listen(kit) && (await kit.initConnection()) !== false;
+        return listen(kit) && (await kit.initConnection()) !== false;
       } catch {
-        ok = false;
+        return false;
       }
-      // A failed connection is not remembered: the next tap tries again.
-      if (!ok) connecting = null;
-      return ok;
     })();
+    connecting = attempt;
+    // A failed connection is not remembered: the next tap tries again. Forgotten only once it is stored, since a
+    // failure with nothing to wait for finishes before the line above runs.
+    void attempt.then(ok => {
+      if (!ok && connecting === attempt) connecting = null;
+    });
   }
   return connecting;
 }

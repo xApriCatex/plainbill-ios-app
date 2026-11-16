@@ -34,6 +34,7 @@ describe('on the phone: share files go to a dated folder and old ones are cleare
   // A small in-memory cache folder standing in for expo-file-system.
   type Node = { dir: boolean; text?: string };
   const disk = new Map<string, Node>();
+  const held = new Set<string>(); // paths another app still has open: deleting them fails
   function load() {
     jest.resetModules();
     jest.doMock('expo-file-system', () => {
@@ -60,6 +61,7 @@ describe('on the phone: share files go to a dated folder and old ones are cleare
           disk.set(this.path, { dir: false, text: t });
         }
         delete() {
+          if (held.has(this.path)) throw new Error('in use');
           for (const k of [...disk.keys()]) if (k === this.path || k.startsWith(this.path + '/')) disk.delete(k);
         }
         move(to: File) {
@@ -87,7 +89,27 @@ describe('on the phone: share files go to a dated folder and old ones are cleare
   }
   beforeEach(() => {
     disk.clear();
+    held.clear();
     disk.set('cache', { dir: true });
+  });
+
+  // Rule 42w: one old copy still held open by another app does not stop the rest going, and goes itself next time.
+  it('42w: an old copy still open elsewhere does not stop the others being cleared, and goes once it is free', () => {
+    disk.set('cache/share', { dir: true });
+    const older = `cache/share/${NOW - 3 * SHARE_KEEP_MS}`;
+    const old = `cache/share/${NOW - 2 * SHARE_KEEP_MS}`;
+    disk.set(older, { dir: true });
+    disk.set(old, { dir: true });
+    disk.set('cache/Invoice INV-0000 Old.pdf', { dir: false });
+    held.add(older); // listed first, so it is tried first
+    const f = load();
+    f.clearOldShares(NOW);
+    expect(disk.has(older)).toBe(true);
+    expect(disk.has(old)).toBe(false);
+    expect(disk.has('cache/Invoice INV-0000 Old.pdf')).toBe(false);
+    held.clear();
+    load().clearOldShares(NOW); // the next launch (nothing kept in memory)
+    expect([...disk.keys()].filter(k => k.startsWith('cache/share/'))).toEqual([]);
   });
 
   it('a new spreadsheet lands in its own folder; day-old copies and loose old ones are gone, fresh ones stay', () => {

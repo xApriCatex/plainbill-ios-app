@@ -65,10 +65,18 @@ export function renameInCache(uri: string, fileName: string): string {
 }
 
 /** Deletes shared-file copies more than a day old (rule 42p), and any loose copies an earlier version left. */
+// Rule 42w: each copy is tried on its own, so one an app still holds open never stops the rest going. Nothing needs
+// noting for after a restart: what is old is read from the disk each time, and every share has its own new folder, so a
+// newer file can never sit under an old one's name.
 export function clearOldShares(now = Date.now()) {
+  const drop = (e: { delete(): void }) => {
+    try {
+      e.delete();
+    } catch {}
+  };
   const root = new Directory(Paths.cache, 'share');
-  if (root.exists) for (const e of root.list()) if (staleShare(e.name, now)) e.delete();
-  for (const e of new Directory(Paths.cache).list()) if (e instanceof File && legacyShare(e.name)) e.delete();
+  if (root.exists) for (const e of root.list()) if (staleShare(e.name, now)) drop(e);
+  for (const e of new Directory(Paths.cache).list()) if (e instanceof File && legacyShare(e.name)) drop(e);
 }
 
 /** A fresh folder in the cache for one shared file, after clearing the old ones. */

@@ -10,9 +10,13 @@ export function esc(s: string): string {
   return s.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
 }
 
-/** Line breaks kept; long unbroken words wrap instead of running off the page. */
+/** Line breaks kept; long unbroken words wrap instead of running off the page. Each line is set apart (<bdi>) so a
+ *  Hebrew or Arabic name or address reads right to left, with its brackets and numbers in the right places. */
 function text(s: string): string {
-  return esc(s.trim()).replace(/\r?\n/g, '<br>');
+  return esc(s.trim())
+    .split(/\r?\n/)
+    .map(l => (l ? `<bdi>${l}</bdi>` : ''))
+    .join('<br>');
 }
 
 /** "Invoice INV-0001 Acme Plumbing": the share subject and the file name. */
@@ -46,7 +50,7 @@ export function pdfHtml(data: Data, docId: number, logoUri: string | null, local
   <td class="desc">${text(i.description) || '&nbsp;'}</td>
   <td class="num">${esc(plainMilli(i.qtyMilli))}</td>
   <td class="num">${esc(money(i.unitCents))}</td>
-  <td class="num">${esc(money(lineTotal(i.qtyMilli, i.unitCents)))}</td>
+  <td class="num">${esc(money(lineTotal(i.qtyMilli, i.unitCents, doc.currency)))}</td>
 </tr>`,
     )
     .join('\n');

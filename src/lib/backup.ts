@@ -279,7 +279,7 @@ export function csv(data: Data): string {
   const rows = [...data.docs]
     .sort((a, b) => a.kind.localeCompare(b.kind) || a.issueDay - b.issueDay || a.id - b.id)
     .map(d => {
-      const t = totals(itemsOf(data.items, d.id), d.discountBp, d.taxBp);
+      const t = totals(itemsOf(data.items, d.id), d.discountBp, d.taxBp, d.currency);
       return [
         d.kind === 'EST' ? Est : 'Invoice',
         d.number,

@@ -16,10 +16,26 @@ export function decimalMark(locale?: string): string {
   }
 }
 
-/** Groups after the first are exactly three digits ("1,250", "12,500,000"): the mark is a thousands mark. */
+/** Groups after the first are exactly three digits ("1,250", "12,500,000"), or Indian lakh groups ("1,25,000",
+ *  "12,34,56,789": twos, then a last three): the mark is a thousands mark. */
 function grouped(t: string, mark: string) {
   const g = t.split(mark);
-  return g.length > 1 && g.slice(1).every(x => x.length === 3);
+  if (g.length < 2) return false;
+  if (g.slice(1).every(x => x.length === 3)) return true;
+  return g.length > 2 && g[g.length - 1].length === 3 && g.slice(1, -1).every(x => x.length === 2) && g[0].replace(/^[-+]/, '').length <= 2;
+}
+
+/** Digits and marks from other keyboards made plain: Arabic-Indic and Persian digits, the Arabic decimal and
+ *  thousands marks, full-width digits (Japanese and Chinese keyboards), the minus sign, and the curly apostrophe
+ *  iPhones put in for ' (Swiss "1'250.50"). */
+function westernDigits(text: string): string {
+  return text
+    .normalize('NFKC')
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\u066B/g, '.')
+    .replace(/[\u066C\u2019\u02BC]/g, '')
+    .replace(/\u2212/g, '-');
 }
 
 function count(t: string, ch: string) {
@@ -28,7 +44,7 @@ function count(t: string, ch: string) {
 
 /** Turns what the person typed into a plain "-123.45" string, or null when it cannot be read. */
 export function plainDecimal(text: string, mark = decimalMark()): string | null {
-  const t = text.trim().replace(/[\s  ']/g, '');
+  const t = westernDigits(text).trim().replace(/[\s  ']/g, '');
   if (!t) return null;
   const dots = count(t, '.');
   const commas = count(t, ',');
@@ -138,19 +154,30 @@ function mulDiv(a: bigint, b: bigint, d: bigint): bigint {
   return q;
 }
 
-export function lineTotal(qtyMilli: number, unitCents: number): bigint {
-  return mulDiv(BigInt(qtyMilli), BigInt(unitCents), 1000n);
+/** Cents in the currency's smallest coin: 100 for yen or won (no decimals), 1 for dollars, euros and pounds. */
+export function stepOf(currency?: string): bigint {
+  if (!currency) return 1n;
+  const places = minorUnits(currency);
+  return places >= 2 ? 1n : 10n ** BigInt(2 - places);
+}
+
+/** Quantity times price, rounded once (half away from zero) to the currency's smallest coin. */
+export function lineTotal(qtyMilli: number, unitCents: number, currency?: string): bigint {
+  const s = stepOf(currency);
+  return mulDiv(BigInt(qtyMilli), BigInt(unitCents), 1000n * s) * s;
 }
 
 export type Totals = { subtotal: bigint; discount: bigint; tax: bigint; total: bigint };
 
-/** Discount comes off the subtotal first; tax is charged on what is left. */
-export function totals(lines: { qtyMilli: number; unitCents: number }[], discountBp: number, taxBp: number): Totals {
+/** Discount comes off the subtotal first; tax is charged once on what is left, rounded half up to the currency's
+ *  smallest coin (cents; whole yen or won, so a yen invoice never asks for a fraction of a yen). */
+export function totals(lines: { qtyMilli: number; unitCents: number }[], discountBp: number, taxBp: number, currency?: string): Totals {
+  const s = stepOf(currency);
   let subtotal = 0n;
-  for (const l of lines) subtotal += lineTotal(l.qtyMilli, l.unitCents);
-  const discount = mulDiv(subtotal, BigInt(discountBp), 10000n);
+  for (const l of lines) subtotal += lineTotal(l.qtyMilli, l.unitCents, currency);
+  const discount = mulDiv(subtotal, BigInt(discountBp), 10000n * s) * s;
   const net = subtotal - discount;
-  const tax = mulDiv(net, BigInt(taxBp), 10000n);
+  const tax = mulDiv(net, BigInt(taxBp), 10000n * s) * s;
   return { subtotal, discount, tax, total: net + tax };
 }
 
@@ -160,12 +187,18 @@ const OVER_TWO = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND', 'CLF', 'UYW']
 
 /** Decimal places the currency uses (ISO 4217 minor unit), as the phone reports it, never below the known list. */
 export function minorUnits(code: string): number {
+  const known = placesSeen.get(code);
+  if (known !== undefined) return known;
   let places = 2;
   try {
     places = new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
   } catch {}
-  return OVER_TWO.includes(code) ? Math.max(places, 3) : places;
+  const out = OVER_TWO.includes(code) ? Math.max(places, 3) : places;
+  placesSeen.set(code, out);
+  return out;
 }
+/** Asked once per currency: totals for thousands of documents ask on every redraw. */
+const placesSeen = new Map<string, number>();
 
 /** A currency Plainbill can bill in exactly: a real one with two decimal places or fewer. */
 export function canBillIn(code: string): boolean {

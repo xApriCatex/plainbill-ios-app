@@ -406,7 +406,7 @@ function LineRow({
         <View style={[styles.amount, !one && { flexBasis: '100%', alignItems: 'flex-start' }]}>
           <Text style={[styles.small, { color: c.muted }]}>Amount</Text>
           <Text style={[styles.body, { color: c.text, fontVariant: ['tabular-nums'] }]} numberOfLines={one} adjustsFontSizeToFit={!!one}>
-            {format(lineTotal(item.qtyMilli, item.unitCents), currency)}
+            {format(lineTotal(item.qtyMilli, item.unitCents, currency), currency)}
           </Text>
         </View>
       </View>

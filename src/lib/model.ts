@@ -153,7 +153,7 @@ export function linesByDoc(items: readonly Item[]): Map<number, Item[]> {
 }
 
 export function docTotals(doc: Doc, items: readonly Item[]): Totals {
-  return totals(itemsOf(items, doc.id), doc.discountBp, doc.taxBp);
+  return totals(itemsOf(items, doc.id), doc.discountBp, doc.taxBp, doc.currency);
 }
 
 /** A line that says nothing: no words and no price. Left off the PDF. */

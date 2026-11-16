@@ -4,6 +4,8 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 
+import { callArgs } from './scan-jsx';
+
 const SRC = join(__dirname, '..', '..');
 function files(d: string): string[] {
   return readdirSync(d).flatMap(n => {
@@ -13,14 +15,26 @@ function files(d: string): string[] {
   });
 }
 
-/** The date formats in one source file that do not pin the Western calendar. Reads each whole statement, not one
- *  line, so options written on the next line are still seen (41z: the old line-by-line check missed those), and
- *  catches toLocaleDateString, which uses the phone's calendar. */
+const PINNED = /\bcalendar\s*:\s*['"]gregory['"]/;
+const DATE_PART = /\b(?:year|month|day|weekday|era|dateStyle)\b/;
+const TIME_ONLY = /\b(?:hour|minute|second|timeStyle)\b/;
+
+/**
+ * The date formats in one source file that do not pin the Western calendar, and toLocaleDateString, which uses the
+ * phone's calendar. 42u: each call is judged on its own arguments (read to its closing bracket, across lines), so a
+ * pinned format beside an unpinned one no longer hides it; a format with no options, or options passed in from
+ * elsewhere, shows a date and must be pinned.
+ */
 function unpinned(src: string): string[] {
   const out: string[] = [];
-  if (/toLocaleDateString\(|toLocaleTimeString\(|Date\([^)]*\)\.toLocaleString\(/.test(src)) out.push('date toLocale*');
-  for (const m of src.matchAll(/new Intl\.DateTimeFormat\([^;]*/g))
-    if (/year|month|day|weekday/.test(m[0]) && !/calendar: 'gregory'/.test(m[0])) out.push(m[0].slice(0, 60));
+  if (/\.toLocaleDateString\s*\(|\.toLocaleTimeString\s*\(|Date\([^)]*\)\s*\.toLocaleString\s*\(/.test(src)) out.push('date toLocale*');
+  for (const args of callArgs(src, ['toLocaleString']))
+    if (DATE_PART.test(args) && !PINNED.test(args)) out.push(`toLocaleString(${args.slice(0, 50)})`);
+  for (const args of callArgs(src, ['Intl\\s*\\.\\s*DateTimeFormat'])) {
+    if (PINNED.test(args)) continue;
+    if (TIME_ONLY.test(args) && !DATE_PART.test(args)) continue;
+    out.push(`DateTimeFormat(${args.replace(/\s+/g, ' ').slice(0, 50)})`);
+  }
   return out;
 }
 
@@ -30,6 +44,16 @@ it('41z: the check catches an unpinned format (on one line or several) and passe
   expect(unpinned('const s = new Date(t).toLocaleDateString();')).toEqual(['date toLocale*']);
   expect(unpinned("new Intl.DateTimeFormat(loc, {\n  calendar: 'gregory',\n  day: 'numeric',\n}).format(d);")).toEqual([]);
   expect(unpinned("new Intl.DateTimeFormat(loc, { hour: 'numeric', minute: '2-digit' });")).toEqual([]);
+});
+
+it('42u: each format is judged by its own options, even split across lines or beside a pinned one', () => {
+  const two = "const f = { a: new Intl.DateTimeFormat(loc, { month: 'long', calendar: 'gregory' }), b: new Intl.DateTimeFormat(loc, { month: 'short' }) };";
+  expect(unpinned(two)).toHaveLength(1);
+  expect(unpinned("const f = new Intl.DateTimeFormat(\n  loc,\n  { day: 'numeric',\n    calendar: 'gregory' },\n);")).toEqual([]);
+  expect(unpinned('const f = new Intl.DateTimeFormat(loc);')).toHaveLength(1);
+  expect(unpinned('const f = Intl.DateTimeFormat(loc, opts);')).toHaveLength(1);
+  expect(unpinned("const s = d.toLocaleString('en-GB', { month: 'long' });")).toHaveLength(1);
+  expect(unpinned("const s = n.toLocaleString('en-US');")).toEqual([]);
 });
 
 it('every Intl date format pins the Western calendar', () => {

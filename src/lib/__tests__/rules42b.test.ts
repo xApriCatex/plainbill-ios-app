@@ -1,8 +1,12 @@
 // APP-CHECKLIST 42s: every date the editor can save is one the file loader reads back unchanged. A save-then-reopen
 // round trip (the saved JSON through the launch loader) must need no repair.
+import { readdirSync, readFileSync } from 'fs';
+import { join } from 'path';
+
 import { dayOf, emptyBusiness, MAX_DAY, MIN_DAY, type Data } from '../model';
 import * as ops from '../ops';
 import { repairData } from '../repair';
+import { INVISIBLE } from './scan-jsx';
 
 const today = dayOf(new Date(2026, 10, 6));
 
@@ -46,4 +50,19 @@ describe('42s: the editor saves only dates the app can read back', () => {
     expect(copy.data.docs.find(d => d.id === copy.id)!.dueDay).toBe(MAX_DAY);
     expect(repairsOnReopen(copy.data)).toBe(0);
   });
+});
+
+// 42u: the source-scanning checks hold no stray invisible characters, and the detector catches one and passes clean text.
+describe('42u: no invisible characters in the scan checks', () => {
+  it('the detector catches a hidden character and passes plain text', () => {
+    expect(INVISIBLE.test(`/acc${String.fromCodePoint(8)}essibilityLiveRegion/`)).toBe(true);
+    expect(INVISIBLE.test(`no${String.fromCodePoint(0x200b)}-announce:`)).toBe(true);
+    expect(INVISIBLE.test('plain text, with a tab\tand a curly ’ quote')).toBe(false);
+  });
+  for (const f of readdirSync(__dirname).filter(n => /\.(ts|tsx)$/.test(n))) {
+    it(`${f} holds none`, () => {
+      const lines = readFileSync(join(__dirname, f), 'utf8').split('\n');
+      expect(lines.map((l, i) => (INVISIBLE.test(l) ? i + 1 : 0)).filter(Boolean)).toEqual([]);
+    });
+  }
 });

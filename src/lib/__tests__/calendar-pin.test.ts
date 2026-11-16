@@ -20,7 +20,7 @@ function unpinned(src: string): string[] {
   const out: string[] = [];
   if (/toLocaleDateString\(|toLocaleTimeString\(|Date\([^)]*\)\.toLocaleString\(/.test(src)) out.push('date toLocale*');
   for (const m of src.matchAll(/new Intl\.DateTimeFormat\([^;]*/g))
-    if (/year|month|day|weekday/.test(m[0]) && !/calendar: 'gregory'/.test(m[0])) void 0;
+    if (/year|month|day|weekday/.test(m[0]) && !/calendar: 'gregory'/.test(m[0])) out.push(m[0].slice(0, 60));
   return out;
 }
 

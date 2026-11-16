@@ -64,8 +64,10 @@ type Kit = {
   onPurchase?: (p: { productId: string }) => void;
   onError?: (e: { code: string; message?: string }) => void;
   release?: (found?: { productId: string }[]) => void;
+  /** Every call the app made into StoreKit, so a test can prove the native call really happened (rule 42b). */
+  calls: [string, unknown?][];
 };
-const kit: Kit = { owned: false, connects: true, restoreThrows: false };
+const kit: Kit = { owned: false, connects: true, restoreThrows: false, calls: [] };
 jest.mock('expo-iap', () => ({
   ErrorCode: { UserCancelled: 'user-cancelled' },
   initConnection: async () => kit.connects,
@@ -74,12 +76,17 @@ jest.mock('expo-iap', () => ({
     if (kit.owned === 'hang') return new Promise(r => (kit.release = found => r(found ?? [])));
     return Promise.resolve(kit.owned ? [{ productId: 'app.plainbill.unlimited' }] : []);
   },
-  finishTransaction: async () => {},
+  finishTransaction: async (a: unknown) => {
+    kit.calls.push(['finishTransaction', a]);
+  },
   restorePurchases: async () => {
+    kit.calls.push(['restorePurchases']);
     if (kit.restoreThrows) throw new Error('sync failed');
   },
   fetchProducts: async () => [{ id: 'app.plainbill.unlimited', displayPrice: '$4.99' }],
-  requestPurchase: async () => {},
+  requestPurchase: async (a: unknown) => {
+    kit.calls.push(['requestPurchase', a]);
+  },
   purchaseUpdatedListener: (f: Kit['onPurchase']) => (kit.onPurchase = f),
   purchaseErrorListener: (f: Kit['onError']) => (kit.onError = f),
 }), { virtual: true });
@@ -90,7 +97,7 @@ function freshUnlock(cached: string | null = null) {
   mockSecretReads = 'ok';
   mockSecretWrites = 'ok';
   if (cached !== null) mockSecrets.unlimited = cached;
-  Object.assign(kit, { owned: false, connects: true, restoreThrows: false, onPurchase: undefined, onError: undefined });
+  Object.assign(kit, { owned: false, connects: true, restoreThrows: false, onPurchase: undefined, onError: undefined, calls: [] });
   const SKU = require('../unlock-common').SKU as string;
   const u = require('../unlock.native') as typeof import('../unlock.native');
   return { u, SKU, status: () => (u.isUnlimited() ? 'owned' : 'free') };
@@ -827,4 +834,92 @@ describe('review 5: every export waits for the save and stops if it failed', () 
       expect((await run(send, id)).result).toBe('sent');
     });
   }
+});
+
+describe('42b: the native calls really happen', () => {
+  it('Buy asks Apple for the Unlimited product, and a purchase is finished with Apple', async () => {
+    const { u, SKU } = freshUnlock();
+    await u.startUnlock();
+    kit.calls = [];
+    await u.buy();
+    expect(kit.calls).toEqual([['requestPurchase', { request: { apple: { sku: SKU } }, type: 'in-app' }]]);
+    const p = { productId: SKU };
+    kit.onPurchase!(p);
+    await tick();
+    expect(kit.calls).toContainEqual(['finishTransaction', { purchase: p, isConsumable: false }]);
+  });
+
+  it('Restore asks Apple to sync before checking', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    kit.calls = [];
+    await u.restore();
+    expect(kit.calls[0]).toEqual(['restorePurchases']);
+  });
+
+  function keychain(fails: number) {
+    jest.resetModules();
+    const store: Record<string, string> = {};
+    const seen = { reads: 0, writes: 0 };
+    jest.doMock('expo-secure-store', () => ({
+      getItemAsync: async (k: string) => {
+        if (++seen.reads <= fails) throw new Error('locked');
+        return store[k] ?? null;
+      },
+      setItemAsync: async (k: string, v: string) => {
+        if (++seen.writes <= fails) throw new Error('locked');
+        store[k] = v;
+      },
+    }));
+    jest.doMock('expo-file-system', () => ({ File: class {}, Paths: {} }));
+    return { s: jest.requireActual('../storage.native') as typeof import('../storage.native'), store, seen };
+  }
+
+  it('the keychain is really written and read, retried while the phone is locked, and a lasting failure is said', async () => {
+    let k = keychain(0);
+    expect(await k.s.writeSecret('sent', '["2026-11:INV-0001"]')).toBe(true);
+    expect(k.store).toEqual({ sent: '["2026-11:INV-0001"]' });
+    expect(await k.s.readSecret('sent')).toBe('["2026-11:INV-0001"]');
+    expect(await k.s.readSecret('other')).toBeNull();
+    k = keychain(2);
+    expect(await k.s.writeSecret('sent', 'x')).toBe(true);
+    expect(await k.s.readSecret('sent')).toBe('x');
+    k = keychain(9);
+    expect(await k.s.writeSecret('sent', 'x')).toBe(false);
+    expect(await k.s.readSecret('sent')).toBeUndefined();
+    expect(k.seen).toEqual({ reads: 3, writes: 3 });
+  });
+
+  it('the PDF is really printed from the page and named; a send counts only when the sheet says it was sent', async () => {
+    jest.resetModules();
+    const printed: unknown[] = [];
+    const moved: string[] = [];
+    jest.doMock('expo-print', () => ({
+      printToFileAsync: async (o: unknown) => {
+        printed.push(o);
+        return { uri: 'cache/print-123.pdf' };
+      },
+    }));
+    jest.doMock('../files', () => ({
+      renameInCache: (uri: string, name: string) => {
+        moved.push(`${uri} -> ${name}`);
+        return `cache/${name}`;
+      },
+    }));
+    const rn = require('react-native') as typeof import('react-native');
+    let answer: string = rn.Share.sharedAction;
+    const shares: unknown[] = [];
+    jest.spyOn(rn.Share, 'share').mockImplementation(async (c: unknown) => {
+      shares.push(c);
+      return { action: answer } as never;
+    });
+    const sh = jest.requireActual('../share.native') as typeof import('../share.native');
+    expect(await sh.pdfFile('<p>hi</p>', 'Invoice INV-0001.pdf')).toBe('cache/Invoice INV-0001.pdf');
+    expect(printed).toEqual([expect.objectContaining({ html: '<p>hi</p>' })]);
+    expect(moved).toEqual(['cache/print-123.pdf -> Invoice INV-0001.pdf']);
+    expect(await sh.shareFile('cache/a.pdf', 'a.pdf', 'Invoice')).toBe(true);
+    expect(shares).toEqual([{ url: 'cache/a.pdf', title: 'Invoice' }]);
+    answer = rn.Share.dismissedAction;
+    expect(await sh.shareFile('cache/a.pdf', 'a.pdf', 'Invoice')).toBe(false);
+  });
 });

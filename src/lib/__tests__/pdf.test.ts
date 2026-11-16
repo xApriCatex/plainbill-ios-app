@@ -15,7 +15,12 @@ jest.mock('expo-localization', () => ({
 
 // PB_DEMO=uk prints the UK store's demo (demo-backup-uk.json, en-GB) instead.
 const uk = process.env.PB_DEMO === 'uk';
-const demo = path.join(__dirname, `../../../../../../../Apps/Plainbill/store/demo-backup${uk ? '-uk' : ''}.json`);
+// The store's demo lives with Plainbill Android (Projects/Apps/Plainbill/store); found by walking up, so a copy of
+// the app folder at another depth (a mutation-test sandbox) still finds it.
+const demoName = `Apps/Plainbill/store/demo-backup${uk ? '-uk' : ''}.json`;
+let up = __dirname;
+while (!fs.existsSync(path.join(up, demoName)) && path.dirname(up) !== up) up = path.dirname(up);
+const demo = path.join(up, demoName);
 const loc = uk ? 'en-GB' : 'en-US';
 
 test('the demo invoice prints with its client, lines and total', () => {

@@ -3,7 +3,7 @@
 import { MAX_BP, MAX_CENTS, MAX_MILLI, plainCents, totals } from './money';
 import {
   isoDay,
-  itemsOf,
+  linesByDoc,
   MAX_DAY,
   MAX_NO,
   MIN_DAY,
@@ -276,10 +276,12 @@ export function cell(v: string): string {
 
 /** One row per invoice or estimate, for an accountant or a spreadsheet. */
 export function csv(data: Data): string {
+  // Lines grouped once: looking each document's lines up in the whole list took seconds at a few thousand documents.
+  const byDoc = linesByDoc(data.items);
   const rows = [...data.docs]
     .sort((a, b) => a.kind.localeCompare(b.kind) || a.issueDay - b.issueDay || a.id - b.id)
     .map(d => {
-      const t = totals(itemsOf(data.items, d.id), d.discountBp, d.taxBp, d.currency);
+      const t = totals(byDoc.get(d.id) ?? [], d.discountBp, d.taxBp, d.currency);
       return [
         d.kind === 'EST' ? Est : 'Invoice',
         d.number,

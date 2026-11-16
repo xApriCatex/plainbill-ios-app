@@ -10,7 +10,10 @@ import { exportBackup, readBackup } from '../backup';
 import { pdfHtml } from '../pdf';
 import { repairData } from '../repair';
 
-const demo = fs.readFileSync(path.join(__dirname, '../../../../../../../Apps/Plainbill/store/demo-backup-uk.json'), 'utf8');
+// A copy of Plainbill Android's UK demo backup (Apps/Plainbill/store), made before the tax number existed. Kept
+// here so the test does not depend on where the app folder sits (a mutation-test copy moved it and broke the path).
+
+const demo = fs.readFileSync(path.join(__dirname, 'fixtures/demo-backup-uk.json'), 'utf8');
 
 test('a backup made before the field loads with no tax number, and nothing is called damaged', () => {
   expect(JSON.parse(demo).business.taxId).toBeUndefined();

@@ -1,0 +1,270 @@
+{
+  "app": "plainbill",
+  "version": 1,
+  "madeAt": 0,
+  "business": {
+    "name": "Oak Lane Joinery",
+    "address": "12 Oak Lane\nBristol BS6 5TJ\nVAT reg. GB 000 0000 00",
+    "email": "hello@oaklane.example",
+    "phone": "0117 496 0344",
+    "currency": "GBP",
+    "defaultTaxBp": 2000,
+    "paymentNotes": "Pay by bank transfer within 14 days.\nAccount: Oak Lane Joinery",
+    "lastInvoiceNo": 15,
+    "lastEstimateNo": 7,
+    "logo": null
+  },
+  "clients": [
+    {
+      "id": 1,
+      "name": "Harbour Street Bakery",
+      "email": "orders@harbourbakery.example",
+      "phone": "0117 496 0290",
+      "address": "18 Harbour Street\nBristol BS1 4RN"
+    },
+    {
+      "id": 2,
+      "name": "Dana Whitfield",
+      "email": "dana.w@example.com",
+      "phone": "07700 900781",
+      "address": "4 Pine Ridge Road\nClifton, Bristol BS8 2QT"
+    },
+    {
+      "id": 3,
+      "name": "Greenleaf Dental",
+      "email": "office@greenleafdental.example",
+      "phone": "0117 496 0410",
+      "address": "220 Forest Avenue\nBath BA1 5AH"
+    }
+  ],
+  "docs": [
+    {
+      "id": 1,
+      "kind": "INV",
+      "number": "INV-0012",
+      "clientId": 1,
+      "issueDay": 20729,
+      "dueDay": 20743,
+      "status": "PAID",
+      "taxBp": 2000,
+      "discountBp": 0,
+      "notes": "Pay by bank transfer within 14 days.\nAccount: Oak Lane Joinery",
+      "fromEstimateId": null,
+      "updatedAt": 0,
+      "currency": "GBP",
+      "snapName": "Harbour Street Bakery",
+      "snapEmail": "orders@harbourbakery.example",
+      "snapPhone": "0117 496 0290",
+      "snapAddress": "18 Harbour Street\nBristol BS1 4RN"
+    },
+    {
+      "id": 2,
+      "kind": "INV",
+      "number": "INV-0013",
+      "clientId": 2,
+      "issueDay": 20740,
+      "dueDay": 20754,
+      "status": "SENT",
+      "taxBp": 2000,
+      "discountBp": 0,
+      "notes": "Pay by bank transfer within 14 days.\nAccount: Oak Lane Joinery",
+      "fromEstimateId": null,
+      "updatedAt": 0,
+      "currency": "GBP",
+      "snapName": "Dana Whitfield",
+      "snapEmail": "dana.w@example.com",
+      "snapPhone": "07700 900781",
+      "snapAddress": "4 Pine Ridge Road\nClifton, Bristol BS8 2QT"
+    },
+    {
+      "id": 3,
+      "kind": "INV",
+      "number": "INV-0014",
+      "clientId": 3,
+      "issueDay": 20753,
+      "dueDay": 20767,
+      "status": "SENT",
+      "taxBp": 2000,
+      "discountBp": 0,
+      "notes": "Pay by bank transfer within 14 days.\nAccount: Oak Lane Joinery",
+      "fromEstimateId": null,
+      "updatedAt": 0,
+      "currency": "GBP",
+      "snapName": "Greenleaf Dental",
+      "snapEmail": "office@greenleafdental.example",
+      "snapPhone": "0117 496 0410",
+      "snapAddress": "220 Forest Avenue\nBath BA1 5AH"
+    },
+    {
+      "id": 4,
+      "kind": "INV",
+      "number": "INV-0015",
+      "clientId": 2,
+      "issueDay": 20757,
+      "dueDay": 20771,
+      "status": "DRAFT",
+      "taxBp": 2000,
+      "discountBp": 500,
+      "notes": "Thanks for the repeat work, Dana.",
+      "fromEstimateId": null,
+      "updatedAt": 0,
+      "currency": "GBP",
+      "snapName": "Dana Whitfield",
+      "snapEmail": "dana.w@example.com",
+      "snapPhone": "07700 900781",
+      "snapAddress": "4 Pine Ridge Road\nClifton, Bristol BS8 2QT"
+    },
+    {
+      "id": 5,
+      "kind": "EST",
+      "number": "EST-0006",
+      "clientId": 1,
+      "issueDay": 20748,
+      "dueDay": 20778,
+      "status": "SENT",
+      "taxBp": 2000,
+      "discountBp": 0,
+      "notes": "",
+      "fromEstimateId": null,
+      "updatedAt": 0,
+      "currency": "GBP",
+      "snapName": "Harbour Street Bakery",
+      "snapEmail": "orders@harbourbakery.example",
+      "snapPhone": "0117 496 0290",
+      "snapAddress": "18 Harbour Street\nBristol BS1 4RN"
+    },
+    {
+      "id": 6,
+      "kind": "EST",
+      "number": "EST-0007",
+      "clientId": 3,
+      "issueDay": 20756,
+      "dueDay": 20786,
+      "status": "DRAFT",
+      "taxBp": 2000,
+      "discountBp": 0,
+      "notes": "",
+      "fromEstimateId": null,
+      "updatedAt": 0,
+      "currency": "GBP",
+      "snapName": "Greenleaf Dental",
+      "snapEmail": "office@greenleafdental.example",
+      "snapPhone": "0117 496 0410",
+      "snapAddress": "220 Forest Avenue\nBath BA1 5AH"
+    }
+  ],
+  "items": [
+    {
+      "id": 1,
+      "docId": 1,
+      "position": 0,
+      "description": "Oak display shelving, 3 units",
+      "qtyMilli": 3000,
+      "unitCents": 33500
+    },
+    {
+      "id": 2,
+      "docId": 1,
+      "position": 1,
+      "description": "Fitting and wall fixings",
+      "qtyMilli": 1000,
+      "unitCents": 14500
+    },
+    {
+      "id": 3,
+      "docId": 2,
+      "position": 0,
+      "description": "Kitchen unit doors, refit",
+      "qtyMilli": 8000,
+      "unitCents": 5200
+    },
+    {
+      "id": 4,
+      "docId": 2,
+      "position": 1,
+      "description": "Brass hinges",
+      "qtyMilli": 16000,
+      "unitCents": 950
+    },
+    {
+      "id": 5,
+      "docId": 3,
+      "position": 0,
+      "description": "Reception desk, walnut veneer",
+      "qtyMilli": 1000,
+      "unitCents": 146000
+    },
+    {
+      "id": 6,
+      "docId": 3,
+      "position": 1,
+      "description": "Delivery",
+      "qtyMilli": 1000,
+      "unitCents": 6000
+    },
+    {
+      "id": 7,
+      "docId": 4,
+      "position": 0,
+      "description": "Fitted alcove shelves, painted pine",
+      "qtyMilli": 1000,
+      "unitCents": 98000
+    },
+    {
+      "id": 8,
+      "docId": 4,
+      "position": 1,
+      "description": "Skirting board, per metre",
+      "qtyMilli": 4500,
+      "unitCents": 1400
+    },
+    {
+      "id": 9,
+      "docId": 4,
+      "position": 2,
+      "description": "Paint and finish",
+      "qtyMilli": 1000,
+      "unitCents": 12500
+    },
+    {
+      "id": 10,
+      "docId": 5,
+      "position": 0,
+      "description": "Shop counter rebuild",
+      "qtyMilli": 1000,
+      "unitCents": 210000
+    },
+    {
+      "id": 11,
+      "docId": 5,
+      "position": 1,
+      "description": "Remove and dispose of old counter",
+      "qtyMilli": 1000,
+      "unitCents": 24000
+    },
+    {
+      "id": 12,
+      "docId": 6,
+      "position": 0,
+      "description": "Waiting room bench seating",
+      "qtyMilli": 2000,
+      "unitCents": 58000
+    },
+    {
+      "id": 13,
+      "docId": 2,
+      "position": 2,
+      "description": "Handles, brushed steel",
+      "qtyMilli": 16000,
+      "unitCents": 650
+    },
+    {
+      "id": 14,
+      "docId": 2,
+      "position": 3,
+      "description": "Fit and align doors",
+      "qtyMilli": 1000,
+      "unitCents": 18000
+    }
+  ]
+}

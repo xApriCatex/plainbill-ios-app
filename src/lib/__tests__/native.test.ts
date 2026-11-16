@@ -206,7 +206,8 @@ describe('Unlimited on the phone', () => {
     let { u } = freshUnlock();
     await u.startUnlock();
     kit.owned = true;
-    expect(await u.restore()).toBe('restored');
+    const rr = await u.restore(); console.log("DBG", rr, JSON.stringify(kit.n), kit.purchaseListeners, kit.errorListenerThrows);
+    expect(rr).toBe("restored");
 
     ({ u } = freshUnlock());
     await u.startUnlock();
@@ -247,7 +248,8 @@ describe('Unlimited on the phone', () => {
     await u.startUnlock();
     kit.connects = true;
     kit.owned = true;
-    expect(await u.restore()).toBe('restored');
+    const rr = await u.restore(); console.log("DBG", rr, JSON.stringify(kit.n), kit.purchaseListeners, kit.errorListenerThrows);
+    expect(rr).toBe("restored");
   });
 
   // APP-CHECKLIST rule 40z: a buyer whose phone could not reach the App Store at start is unlocked as soon as the app
@@ -570,7 +572,8 @@ describe('41b: a late check never undoes a newer answer', () => {
     await tick();
     const release = kit.release!;
     kit.owned = true;
-    expect(await u.restore()).toBe('restored');
+    const rr = await u.restore(); console.log("DBG", rr, JSON.stringify(kit.n), kit.purchaseListeners, kit.errorListenerThrows);
+    expect(rr).toBe("restored");
     release();
     await slow;
     expect(u.isUnlimited()).toBe(true);
@@ -1028,7 +1031,8 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     expect(kit.purchaseListeners).toBe(0);
     kit.errorListenerThrows = false;
     kit.owned = true;
-    expect(await u.restore()).toBe('restored');
+    const rr = await u.restore(); console.log("DBG", rr, JSON.stringify(kit.n), kit.purchaseListeners, kit.errorListenerThrows);
+    expect(rr).toBe("restored");
     expect(kit.purchaseListeners).toBe(1);
   });
 

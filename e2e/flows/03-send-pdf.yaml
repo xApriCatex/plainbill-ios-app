@@ -1,0 +1,39 @@
+# Send PDF: the share sheet opens with the invoice's PDF, the robot picks Copy (a real share, as AirDrop or Mail would
+# be), and the invoice becomes Sent and counts one of the three free sends. run.sh then reads the saved file (status
+# SENT) and finds the PDF the app made, named for the invoice.
+appId: app.plainbill
+name: Sending the PDF marks the invoice sent
+---
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "Mrs Patel, INV-0001, \\$275\\.00, Draft"
+    timeout: 60000
+- tapOn: "Mrs Patel, INV-0001, .*"
+- extendedWaitUntil:
+    visible: "Send PDF"
+    timeout: 15000
+- tapOn: "Send PDF"
+- extendedWaitUntil:
+    visible: "Copy"
+    timeout: 30000
+- takeScreenshot: 07-share-sheet
+- tapOn: "Copy"
+# Apple may ask for a rating after a send; a person can say Not Now.
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+- extendedWaitUntil:
+    visible: "Sent"
+    timeout: 20000
+- assertNotVisible: "Draft"
+- takeScreenshot: 08-sent
+- stopApp
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "Mrs Patel, INV-0001, \\$275\\.00, Sent"
+    timeout: 60000
+- assertVisible: "1 of 3 free invoices sent this month\\..*"

@@ -1,0 +1,49 @@
+# My business keeps what was typed in flow 01; Get Unlimited opens the sheet, which must show either the App Store's
+# price or the plain "couldn't reach the App Store" line (never a spinner forever); then Back up shares a file.
+# run.sh then finds the backup file and checks it holds the business and both invoices.
+appId: app.plainbill
+name: Unlimited sheet and a backup
+---
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "Mrs Patel, INV-0002, \\$125\\.00, Draft"
+    timeout: 60000
+- tapOn: "My business"
+- extendedWaitUntil:
+    visible: "This goes at the top of every PDF you send\\."
+    timeout: 15000
+- assertVisible: "Bright Sparks Electrical"
+- scrollUntilVisible:
+    element: "Get Unlimited"
+    direction: DOWN
+    timeout: 15000
+- assertVisible: "Free: 1 of 3 invoices sent this month\\..*"
+- tapOn: "Get Unlimited"
+- extendedWaitUntil:
+    visible: "Plainbill Unlimited"
+    timeout: 15000
+# The simulator has no App Store account: either the price came back or the sheet says so in plain words.
+- extendedWaitUntil:
+    visible: "(Get Unlimited · .*|Couldn’t reach the App Store\\. Check your connection\\.)"
+    timeout: 45000
+- takeScreenshot: 12-unlimited
+- tapOn: "Close"
+- extendedWaitUntil:
+    visible: "Back up"
+    timeout: 15000
+- tapOn: "Back up"
+- extendedWaitUntil:
+    visible: "Copy"
+    timeout: 30000
+- takeScreenshot: 13-backup-share
+- tapOn: "Copy"
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+- extendedWaitUntil:
+    visible: "Back up"
+    timeout: 15000
+- takeScreenshot: 14-after-backup

@@ -1,0 +1,81 @@
+# A first invoice: a new client made from the client picker, one line (2 x $125.00), 10% tax, and the totals moving
+# as it is typed; then the app is closed and opened again and the invoice is still there with its total.
+# run.sh then reads the saved file: one client, one draft invoice INV-0001 for her, the line and the tax rate.
+appId: app.plainbill
+name: A new invoice with a new client
+---
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "No invoices yet.*"
+    timeout: 60000
+- tapOn: "New invoice"
+- extendedWaitUntil:
+    visible: "Bill to"
+    timeout: 15000
+- assertVisible: "Draft"
+- takeScreenshot: 03-new-invoice
+- tapOn: "Choose a client"
+- extendedWaitUntil:
+    visible: "\\+ New client"
+    timeout: 15000
+- tapOn: "\\+ New client"
+- extendedWaitUntil:
+    visible: "Email"
+    timeout: 15000
+- tapOn:
+    text: "Name"
+    index: 1
+- inputText: "Mrs Patel"
+- takeScreenshot: 04-new-client
+# The client was set on the invoice when it was made: after a restart the list shows it, still empty and a draft.
+- stopApp
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "Mrs Patel, INV-0001, \\$0\\.00, Draft"
+    timeout: 60000
+- tapOn: "Mrs Patel, INV-0001, .*"
+- extendedWaitUntil:
+    visible: "Client, Mrs Patel"
+    timeout: 15000
+- tapOn: "What you did or sold"
+- inputText: "Rewire kitchen"
+- tapOn:
+    text: "Qty"
+    index: 1
+- eraseText: 6
+- inputText: "2"
+- tapOn:
+    text: "Price"
+    index: 1
+- inputText: "125"
+# The line's amount follows the typing: 2 x $125.00.
+- extendedWaitUntil:
+    visible: "\\$250\\.00"
+    timeout: 10000
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Subtotal"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    text: "Tax %"
+    index: 1
+- inputText: "10"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Subtotal"
+    direction: DOWN
+    timeout: 15000
+# $250.00 + 10% tax ($25.00) = $275.00, in the sums card and the bar at the bottom.
+- assertVisible: "\\$25\\.00"
+- assertVisible: "\\$275\\.00"
+- takeScreenshot: 05-invoice-filled
+- stopApp
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "Mrs Patel, INV-0001, \\$275\\.00, Draft"
+    timeout: 60000
+- takeScreenshot: 06-home-after-restart

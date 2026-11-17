@@ -1,0 +1,12 @@
+# The simulator has no Apple Account, so the App Store connection made at launch can bring Apple's sign-in box.
+# A person without an account cancels it; so does the robot (up to four times, as it can come back).
+appId: app.plainbill
+---
+- repeat:
+    while:
+      visible: "(Sign in to Apple.Account|You must enter both your Apple.Account and password\\.)"
+    times: 4
+    commands:
+      - tapOn: "Cancel"
+      - waitForAnimationToEnd:
+          timeout: 5000

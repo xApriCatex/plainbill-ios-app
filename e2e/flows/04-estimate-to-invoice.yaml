@@ -1,0 +1,62 @@
+# An estimate for the same client, its line filled from the earlier invoice's line (the offer shown while typing),
+# then turned into an invoice from the More menu. run.sh then reads the saved file: EST-0001 turned into invoice,
+# INV-0002 a draft made from it, and INV-0001 still sent.
+appId: app.plainbill
+name: An estimate turned into an invoice
+---
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "Mrs Patel, INV-0001, \\$275\\.00, Sent"
+    timeout: 60000
+- tapOn: "Estimates"
+- extendedWaitUntil:
+    visible: "No estimates yet\\..*"
+    timeout: 15000
+- tapOn: "New estimate"
+- extendedWaitUntil:
+    visible: "Prepared for"
+    timeout: 15000
+- tapOn: "Choose a client"
+- extendedWaitUntil:
+    visible: "\\+ New client"
+    timeout: 15000
+- tapOn: "Mrs Patel"
+- extendedWaitUntil:
+    visible: "Client, Mrs Patel"
+    timeout: 15000
+- tapOn: "What you did or sold"
+- inputText: "Rew"
+# The line typed before is offered with its price; picking it fills both.
+- extendedWaitUntil:
+    visible: "Use Rewire kitchen, \\$125\\.00"
+    timeout: 10000
+- takeScreenshot: 09-line-offer
+- tapOn: "Use Rewire kitchen, \\$125\\.00"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "\\$125\\.00"
+    timeout: 10000
+- tapOn: "More"
+- extendedWaitUntil:
+    visible: "Turn into invoice"
+    timeout: 10000
+- tapOn: "Turn into invoice"
+- extendedWaitUntil:
+    visible: "From estimate EST-0001"
+    timeout: 15000
+- assertVisible: "Draft"
+- assertVisible: "Client, Mrs Patel"
+- takeScreenshot: 10-converted
+- stopApp
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "Mrs Patel, INV-0002, \\$125\\.00, Draft"
+    timeout: 60000
+- assertVisible: "Mrs Patel, INV-0001, \\$275\\.00, Sent"
+- tapOn: "Estimates"
+- extendedWaitUntil:
+    visible: "Mrs Patel, EST-0001, \\$125\\.00, Turned into invoice"
+    timeout: 15000
+- takeScreenshot: 11-estimates

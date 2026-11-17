@@ -1,0 +1,32 @@
+# First launch from nothing: the empty invoice list, the free-plan line, and the business name typed once on
+# My business. run.sh then reads the app's own saved file: the name is stored and there is no document yet.
+appId: app.plainbill
+name: First run stores the business name
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "No invoices yet\\. Tap New invoice to write your first one\\."
+    timeout: 120000
+- assertVisible: "0 of 3 free invoices sent this month\\. Estimates are always free\\."
+- assertVisible: "New invoice"
+- takeScreenshot: 01-home-empty
+- tapOn: "Add your business name, contact details and logo once\\. They go on every PDF\\."
+- extendedWaitUntil:
+    visible: "This goes at the top of every PDF you send\\."
+    timeout: 15000
+- tapOn:
+    text: "Business name"
+    index: 1
+- inputText: "Bright Sparks Electrical"
+- takeScreenshot: 02-my-business
+# Closed and opened again: the app starts on its list, and the name it was given keeps the reminder away.
+- stopApp
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "No invoices yet\\. Tap New invoice to write your first one\\."
+    timeout: 60000
+- assertNotVisible: "Add your business name.*"

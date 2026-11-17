@@ -1,0 +1,95 @@
+#!/bin/bash
+# Robot run of the real Plainbill on a simulated iPhone (App Pipeline/PLAYBOOK-qa.md).
+#   e2e/run.sh <path to the built .app> [output folder]
+# Needs: Xcode, Maestro on PATH, python3 with Pillow.
+set -uo pipefail
+APP="$1"
+OUT="${2:-e2e-out}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BUNDLE=app.plainbill
+# Nothing from an earlier run may be measured as if it were this one's.
+rm -rf "$OUT"
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+touch "$OUT/.started"
+export MAESTRO_CLI_NO_ANALYTICS=1
+export MAESTRO_DISABLE_UPDATE_CHECK=true
+export MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
+export MAESTRO_DRIVER_STARTUP_TIMEOUT=240000
+
+# The newest iOS the Mac has, on a large ordinary iPhone.
+UDID=$(xcrun simctl list devices available -j | python3 -c '
+import json, re, sys
+d = json.load(sys.stdin)["devices"]
+best = None
+for runtime, devs in d.items():
+    m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+    if not m:
+        continue
+    ver = (int(m.group(1)), int(m.group(2)))
+    for x in devs:
+        n = x["name"]
+        if not n.startswith("iPhone"):
+            continue
+        rank = (ver, "Pro Max" in n, "Pro" in n, n)
+        if best is None or rank > best[0]:
+            best = (rank, x["udid"], n, runtime)
+if not best:
+    sys.exit("no iPhone simulator on this Mac")
+print(best[1])
+print(best[2], best[3], file=sys.stderr)
+')
+test -n "$UDID" || exit 1
+echo "Simulator: $UDID"
+xcrun simctl boot "$UDID" 2>/dev/null || true
+xcrun simctl bootstatus "$UDID" -b | tail -2
+xcrun simctl install "$UDID" "$APP" || exit 1
+NAME="$(basename "$APP" .app)"
+
+# The app's own saved file, read directly after each flow: the screen saying "Saved" is not proof.
+check_data() {
+  local DATA
+  for _ in $(seq 1 10); do
+    DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)"
+    if [ -n "$DATA" ] && python3 "$HERE/check_data.py" "$1" "$DATA" > "$OUT/$1-data.txt" 2>&1; then
+      cat "$OUT/$1-data.txt"; return 0
+    fi
+    sleep 2
+  done
+  cat "$OUT/$1-data.txt"
+  return 1
+}
+
+FAILED=0
+for FLOW in "$HERE"/flows/*.yaml; do
+  F="$(basename "$FLOW" .yaml)"
+  echo "==== $F ===="
+  maestro --device "$UDID" test "$FLOW"     --test-output-dir="$OUT/$F" --debug-output="$OUT/$F/debug" --flatten-debug-output     --format=JUNIT --output="$OUT/$F.xml"
+  CODE=$?
+  if [ $CODE -ne 0 ]; then
+    FAILED=1
+    echo "FAILED: $F (exit $CODE)."
+    xcrun simctl io "$UDID" screenshot "$OUT/$F-at-failure.png" >/dev/null 2>&1 || true
+    # Every later flow builds on the documents the earlier ones made: after a failure nothing else can pass.
+    break
+  fi
+  check_data "$F" || { FAILED=1; break; }
+done
+
+xcrun simctl spawn "$UDID" log show --last 30m --style compact \
+  --predicate "processImagePath CONTAINS \"$NAME\"" > "$OUT/app.log" 2>/dev/null || true
+grep -n -i -E "fatal|exception|crash" "$OUT/app.log" | tail -40 || true
+# Crash reports written since this run began (they can land a few seconds late).
+sleep 5
+CRASHES="$(find "$HOME/Library/Logs/DiagnosticReports" -type f -newer "$OUT/.started" -iname "*$NAME*" 2>/dev/null)"
+if [ -n "$CRASHES" ]; then
+  echo "The app CRASHED during the run:"; echo "$CRASHES"
+  FAILED=1
+  echo "$CRASHES" | while read -r C; do cp "$C" "$OUT"/ 2>/dev/null || true; done
+fi
+
+echo "==== screenshots ===="
+python3 "$HERE/check_shots.py" "$OUT" || FAILED=1
+xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+if [ $FAILED -ne 0 ]; then echo "ROBOT RUN FAILED"; exit 1; fi
+echo "ROBOT RUN PASSED"

@@ -46,3 +46,8 @@ credentials.json
 # mutation testing
 .stryker-tmp/
 reports/
+
+# robot run outputs
+sim-app/
+e2e-out/
+BUILT-FROM.txt

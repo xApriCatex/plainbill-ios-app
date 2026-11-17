@@ -27,14 +27,26 @@ function grouped(t: string, mark: string) {
   return g.length > 2 && g[g.length - 1].length === 3 && g.slice(1, -1).every(x => x.length === 2) && g[0].replace(/^[-+]/, '').length <= 2;
 }
 
-/** Digits and marks from other keyboards made plain: Arabic-Indic and Persian digits, the Arabic decimal and
+const DIGIT = /^\p{Nd}$/u;
+
+/** The plain digit for any Unicode decimal digit (Devanagari, Bengali, Thai, Arabic-Indic, ...). Unicode keeps each
+ *  script's digits as a run of ten from zero, and touching runs are whole runs of ten, so the place in the run
+ *  counted from the run's start, modulo 10, is the digit's value. */
+function digitValue(d: string): string {
+  if (d >= '0' && d <= '9') return d;
+  const cp = d.codePointAt(0)!;
+  let start = cp;
+  while (start > 0 && DIGIT.test(String.fromCodePoint(start - 1))) start--;
+  return String((cp - start) % 10);
+}
+
+/** Digits and marks from other keyboards made plain: every script's decimal digits, the Arabic decimal and
  *  thousands marks, full-width digits (Japanese and Chinese keyboards), the minus sign, and the curly apostrophe
  *  iPhones put in for ' (Swiss "1'250.50"). */
 function westernDigits(text: string): string {
   return text
     .normalize('NFKC')
-    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\p{Nd}/gu, digitValue)
     .replace(/\u066B/g, '.')
     .replace(/[\u066C\u2019\u02BC]/g, '')
     .replace(/\u2212/g, '-');

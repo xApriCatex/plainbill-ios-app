@@ -123,24 +123,111 @@ function arr(o: Obj, k: string): Obj[] {
 
 const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
-/** True for base64 that starts like a PNG, JPEG, GIF, WebP or HEIC picture. */
+type Bytes = Uint8Array;
+const u32 = (b: Bytes, i: number) => b[i] * 0x1000000 + ((b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]);
+const u32le = (b: Bytes, i: number) => b[i + 3] * 0x1000000 + ((b[i + 2] << 16) | (b[i + 1] << 8) | b[i]);
+const tag = (b: Bytes, i: number, s: string) => s.split('').every((ch, k) => b[i + k] === ch.charCodeAt(0));
+const MAX_SIDE = 20000;
+
+/** PNG: the 8-byte signature, an IHDR of 13 bytes with a sane size first, then chunks that each fit, at least one
+ *  IDAT, up to an empty IEND. */
+function wholePng(b: Bytes): boolean {
+  if (![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) => b[i] === x)) return false;
+  if (b.length < 33 || u32(b, 8) !== 13 || !tag(b, 12, 'IHDR')) return false;
+  const w = u32(b, 16);
+  const h = u32(b, 20);
+  if (w < 1 || h < 1 || w > MAX_SIDE || h > MAX_SIDE) return false;
+  let i = 8;
+  let data = false;
+  while (i + 12 <= b.length) {
+    const len = u32(b, i);
+    if (i + 12 + len > b.length) return false;
+    if (tag(b, i + 4, 'IDAT')) data = true;
+    if (tag(b, i + 4, 'IEND')) return len === 0 && data;
+    i += 12 + len;
+  }
+  return false;
+}
+
+/** JPEG: SOI, marker segments that each fit, a frame header with a size, the start of scan, and EOI at the end. */
+function wholeJpeg(b: Bytes): boolean {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return false;
+  let end = b.length;
+  while (end > 0 && b[end - 1] === 0) end--; // some cameras pad the file with zeros
+  if (end < 4 || b[end - 2] !== 0xff || b[end - 1] !== 0xd9) return false;
+  let i = 2;
+  let frame = false;
+  while (i + 4 <= end) {
+    if (b[i] !== 0xff) return false;
+    const m = b[i + 1];
+    if (m === 0xff) {
+      i++; // fill byte
+      continue;
+    }
+    const len = (b[i + 2] << 8) | b[i + 3];
+    if (len < 2 || i + 2 + len > end) return false;
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      if (len < 8 || !((b[i + 5] << 8) | b[i + 6]) || !((b[i + 7] << 8) | b[i + 8])) return false;
+      frame = true;
+    }
+    if (m === 0xda) return frame;
+    i += 2 + len;
+  }
+  return false;
+}
+
+/** GIF: the header with a size, ending in the trailer byte. */
+function wholeGif(b: Bytes): boolean {
+  if (!tag(b, 0, 'GIF87a') && !tag(b, 0, 'GIF89a')) return false;
+  if (b.length < 14 || !(b[6] | (b[7] << 8)) || !(b[8] | (b[9] << 8))) return false;
+  return b[b.length - 1] === 0x3b;
+}
+
+/** WebP: a RIFF file whose stated length is the file's length, holding a VP8 chunk. */
+function wholeWebp(b: Bytes): boolean {
+  if (!tag(b, 0, 'RIFF') || !tag(b, 8, 'WEBP') || !tag(b, 12, 'VP8')) return false;
+  const size = u32le(b, 4) + 8;
+  return size === b.length || size + 1 === b.length; // a padding byte is allowed
+}
+
+/** HEIC: top-level boxes that start with ftyp, fit end to end exactly, and include meta and mdat. */
+function wholeHeic(b: Bytes): boolean {
+  if (!tag(b, 4, 'ftyp')) return false;
+  let i = 0;
+  let meta = false;
+  let mdat = false;
+  while (i < b.length) {
+    if (i + 8 > b.length) return false;
+    let size = u32(b, i);
+    if (size === 1) {
+      if (i + 16 > b.length) return false;
+      size = u32(b, i + 8) * 0x100000000 + u32(b, i + 12);
+    } else if (size === 0) size = b.length - i;
+    if (size < 8 || i + size > b.length) return false;
+    if (tag(b, i + 4, 'meta')) meta = true;
+    if (tag(b, i + 4, 'mdat')) mdat = true;
+    i += size;
+  }
+  return meta && mdat;
+}
+
+/** True for base64 that is a whole PNG, JPEG, GIF, WebP or HEIC picture: not just the right first bytes but the
+ *  file's structure from start to end, so a cut-off or made-up logo refuses the whole backup (rule 43n). */
 export function looksLikePicture(b64: string): boolean {
   if (b64.length < 16 || b64.length % 4 !== 0 || !B64.test(b64)) return false;
-  let head: string;
+  let raw: string;
   try {
-    head = atob(b64.slice(0, 24));
+    raw = atob(b64);
   } catch {
     return false;
   }
-  const bytes = Array.from(head, ch => ch.charCodeAt(0));
-  const at = (s: string, off = 0) => s.split('').every((ch, i) => bytes[off + i] === ch.charCodeAt(0));
-  return (
-    (bytes[0] === 0x89 && at('PNG', 1)) ||
-    (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) ||
-    at('GIF8') ||
-    (at('RIFF') && at('WEBP', 8)) ||
-    at('ftyp', 4)
-  );
+  const b = Uint8Array.from(raw, ch => ch.charCodeAt(0));
+  if (b[0] === 0x89) return wholePng(b);
+  if (b[0] === 0xff) return wholeJpeg(b);
+  if (tag(b, 0, 'GIF8')) return wholeGif(b);
+  if (tag(b, 0, 'RIFF')) return wholeWebp(b);
+  if (tag(b, 4, 'ftyp')) return wholeHeic(b);
+  return false;
 }
 
 /** Reads a backup completely, so a damaged or foreign file is refused before anything on the phone is touched.

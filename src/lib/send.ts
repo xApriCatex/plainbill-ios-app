@@ -1,6 +1,7 @@
 // Sending a document as a PDF, and the backup and spreadsheet files. Each one ends in exactly one of: done, the
 // person closed the sheet, the free limit (invoices only), or a plain-words failure.
 import { getLocales } from 'expo-localization';
+import { AppState } from 'react-native';
 
 import { csv, exportBackup } from './backup';
 import { cacheText, logoBase64, logoDataUri } from './files';
@@ -8,6 +9,7 @@ import { isoDay } from './model';
 import { fileName, pdfHtml, shareTitle } from './pdf';
 import { pdfFile, shareFile } from './share';
 import { canSend, countSend, flush, getState, reloadSentIfNeeded, setStatus } from './store';
+import { isUnlimited } from './unlock';
 
 export type Outcome = { result: 'sent' | 'closed' | 'limit' | 'failed'; message?: string };
 
@@ -27,13 +29,18 @@ export const sentThisSession = new Set<number>();
 // One send at a time: a second tap (or another invoice) waits its turn, so two sends can never both pass the free limit.
 let queue: Promise<unknown> = Promise.resolve();
 
-export function sendPdf(docId: number, unlimited: boolean): Promise<Outcome> {
-  const run = queue.then(() => sendOne(docId, unlimited));
+export function sendPdf(docId: number): Promise<Outcome> {
+  const run = queue.then(() => sendOne(docId));
   queue = run.catch(() => undefined);
   return run;
 }
 
-async function sendOne(docId: number, unlimited: boolean): Promise<Outcome> {
+/** Rule 43l: the share sheet opens only while Plainbill is on screen; a person who has left gets nothing sent. */
+function share(uri: string, name: string, title: string): Promise<boolean> {
+  return AppState.currentState === 'active' ? shareFile(uri, name, title) : Promise.resolve(false);
+}
+
+async function sendOne(docId: number): Promise<Outcome> {
   await reloadSentIfNeeded();
   const data = getState().data;
   const doc = data.docs.find(d => d.id === docId);
@@ -49,13 +56,15 @@ async function sendOne(docId: number, unlimited: boolean): Promise<Outcome> {
     return getState().era === era && now != null && now.kind === doc.kind && now.number === doc.number ? now : null;
   };
   // Sending the same invoice again in the same month is free; a fourth new one waits for Unlimited or next month.
-  if (doc.kind === 'INV' && !canSend(doc.number, unlimited)) return { result: 'limit' };
+  // Unlimited is read now, when this send's turn comes, never kept from the tap (rule 43l): a refund or a purchase
+  // that landed while an earlier send waited counts.
+  if (doc.kind === 'INV' && !canSend(doc.number, isUnlimited())) return { result: 'limit' };
   try {
     // Never send a PDF whose invoice and number are not safely on the phone.
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save this invoice, so it was not sent. Free up some space and try again.' };
     const html = pdfHtml(data, docId, await logoDataUri(data.business.logo), locale());
     const uri = await pdfFile(html, fileName(doc, data.business.name));
-    const shared = await shareFile(uri, fileName(doc, data.business.name), shareTitle(doc, data.business.name));
+    const shared = await share(uri, fileName(doc, data.business.name), shareTitle(doc, data.business.name));
     if (!shared) return { result: 'closed' };
     sentThisSession.add(docId);
     // A draft that has gone to the client is sent (its client details are kept as they were), written at once so
@@ -63,7 +72,7 @@ async function sendOne(docId: number, unlimited: boolean): Promise<Outcome> {
     if (same()?.status === 'DRAFT') setStatus(docId, 'SENT');
     // The free send is counted only once the send it pays for is on the phone; a failed save charges nothing
     // (APP-CHECKLIST rule 41d).
-    if ((await flush()) && doc.kind === 'INV' && !unlimited) countSend(doc.number);
+    if ((await flush()) && doc.kind === 'INV' && !isUnlimited()) countSend(doc.number);
     return { result: 'sent' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The PDF could not be made.') };
@@ -76,7 +85,7 @@ export async function sendBackup(): Promise<Outcome> {
     const data = getState().data;
     const name = `Plainbill backup ${isoDay(getState().today)}.json`;
     const uri = await cacheText(name, exportBackup(data, await logoBase64(data.business.logo), Date.now(), getState().sent));
-    return { result: (await shareFile(uri, name, 'Plainbill backup')) ? 'sent' : 'closed' };
+    return { result: (await share(uri, name, 'Plainbill backup')) ? 'sent' : 'closed' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The backup file could not be made.') };
   }
@@ -88,7 +97,7 @@ export async function sendCsv(): Promise<Outcome> {
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save your latest changes, so no spreadsheet was made. Free up some space and try again.' };
     const name = `Plainbill invoices ${isoDay(getState().today)}.csv`;
     const uri = await cacheText(name, csv(getState().data));
-    return { result: (await shareFile(uri, name, 'Plainbill invoices')) ? 'sent' : 'closed' };
+    return { result: (await share(uri, name, 'Plainbill invoices')) ? 'sent' : 'closed' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The spreadsheet could not be made.') };
   }

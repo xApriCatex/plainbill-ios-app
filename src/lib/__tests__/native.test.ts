@@ -404,7 +404,7 @@ describe('sending and moving phones', () => {
     const id = store.createDoc('INV');
     store.setClient(id, c);
     store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
-    expect((await send.sendPdf(id, false)).result).toBe('sent');
+    expect((await send.sendPdf(id)).result).toBe('sent');
     await tick();
     // What is on disk now, with no further save: what a restart would load.
     const disk = JSON.parse(mockFiles['plainbill.json']);
@@ -419,7 +419,7 @@ describe('sending and moving phones', () => {
     await store.init();
     const id = store.createDoc('INV');
     mockShared = false;
-    expect((await send.sendPdf(id, false)).result).toBe('closed');
+    expect((await send.sendPdf(id)).result).toBe('closed');
     expect(store.getState().data.docs.find(d => d.id === id)!.status).toBe('DRAFT');
     expect(mockSecrets.sent).toBeUndefined();
   });
@@ -663,7 +663,7 @@ describe('41d: a free send is counted only once it is saved', () => {
     const id = store.createDoc('INV');
     store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
     mockFullAfterShare = true;
-    await send.sendPdf(id, false);
+    await send.sendPdf(id);
     await tick();
     expect(store.getState().sent).toHaveLength(0);
     expect(mockSecrets.sent).toBeUndefined();
@@ -675,8 +675,8 @@ describe('41d: a free send is counted only once it is saved', () => {
     await store.init();
     const id = store.createDoc('INV');
     store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
-    expect((await send.sendPdf(id, false)).result).toBe('sent');
-    expect((await send.sendPdf(id, false)).result).toBe('sent');
+    expect((await send.sendPdf(id)).result).toBe('sent');
+    expect((await send.sendPdf(id)).result).toBe('sent');
     await tick();
     expect(store.getState().sent).toHaveLength(1);
   });
@@ -732,13 +732,13 @@ describe('review 1: a field missing from the file is a repair, never a quiet def
     expect(store.getState().repaired).toBeGreaterThan(0);
     const send = require('../send') as typeof import('../send');
     const doc = store.getState().data.docs[0];
-    const out = await send.sendPdf(doc.id, false);
+    const out = await send.sendPdf(doc.id);
     expect(out.result).toBe('failed');
     expect(out.message).toMatch(/lost its price or quantity/);
     expect(mockShares).toBe(0);
     store.editItem(store.getState().data.items[0].id, { unitCents: 50000 });
     expect(store.getState().data.items[0].review).toBeUndefined();
-    expect((await send.sendPdf(doc.id, false)).result).toBe('sent');
+    expect((await send.sendPdf(doc.id)).result).toBe('sent');
   });
 });
 
@@ -781,7 +781,7 @@ describe('review 2: a late send can only mark the document it started with', () 
     store.editItem(store.getState().data.items.find(i => i.docId === a)!.id, { description: 'Work', unitCents: 100 });
     let open!: () => void;
     mockShareGate = new Promise(r => (open = r));
-    const sending = send.sendPdf(a, false);
+    const sending = send.sendPdf(a);
     while (mockShares === 0) await tick();
     store.deleteDoc(a, 'DRAFT');
     const b = store.createDoc('INV');
@@ -799,7 +799,7 @@ describe('review 2: a late send can only mark the document it started with', () 
     const backup = require('../backup').exportBackup(store.getState().data, null);
     let open!: () => void;
     mockShareGate = new Promise(r => (open = r));
-    const sending = send.sendPdf(a, false);
+    const sending = send.sendPdf(a);
     while (mockShares === 0) await tick();
     await store.restore(store.readBackupText(backup));
     open();
@@ -878,7 +878,7 @@ describe('review 5: every export waits for the save and stops if it failed', () 
   const runs: [string, (s: typeof import('../send'), id: number) => Promise<{ result: string; message?: string }>][] = [
     ['spreadsheet', s => s.sendCsv()],
     ['backup', s => s.sendBackup()],
-    ['PDF', (s, id) => s.sendPdf(id, true)],
+    ['PDF', (s, id) => s.sendPdf(id)],
   ];
   for (const [name, run] of runs) {
     it(`the ${name} is not handed over when the phone could not save`, async () => {

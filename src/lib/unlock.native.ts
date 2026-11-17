@@ -46,7 +46,7 @@ export function isUnlimited() {
 function grant() {
   changes++;
   set({ status: 'owned', busy: false, error: null });
-  writeSecret(CACHE_KEY, '1');
+  void writeSecret(CACHE_KEY, '1');
 }
 
 const NO_STORE = "Couldn't reach the App Store. Check your connection and try again.";
@@ -83,7 +83,7 @@ export async function refresh() {
     // A refund or revoked family share removes it from the list: only then do we lock again.
     changes++;
     set({ status: 'free' });
-    writeSecret(CACHE_KEY, '0');
+    void writeSecret(CACHE_KEY, '0');
   } else if (state.status === 'checking') set({ status: 'free' });
 }
 
@@ -116,7 +116,7 @@ function listen(kit: typeof IAP): boolean {
   }
   listening = true;
   AppState.addEventListener('change', s => {
-    if (s === 'active') refresh();
+    if (s === 'active') void refresh();
   });
   return true;
 }

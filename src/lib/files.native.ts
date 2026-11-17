@@ -4,12 +4,12 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { legacyShare, staleShare } from './shareclean';
 
 /** Saves a logo picture (base64) and returns its file name. */
-export function saveLogo(base64: string, ext: string): string {
+export async function saveLogo(base64: string, ext: string): Promise<string> {
   const name = `logo-${Date.now()}.${ext.replace(/[^a-z0-9]/gi, '') || 'png'}`;
   const f = new File(Paths.document, name);
   if (f.exists) f.delete();
   f.create();
-  f.write(base64, { encoding: 'base64' });
+  await f.write(base64, { encoding: 'base64' });
   return name;
 }
 
@@ -61,20 +61,20 @@ export async function logoDataUri(name: string | null): Promise<string | null> {
 }
 
 /** Writes text to a file named [fileName] in the cache folder and returns its address, for the share sheet. */
-export function cacheText(fileName: string, text: string): string {
+export async function cacheText(fileName: string, text: string): Promise<string> {
   const f = new File(shareFolder(), fileName);
   if (f.exists) f.delete();
   f.create();
-  f.write(text);
+  await f.write(text);
   return f.uri;
 }
 
 /** Gives a printed PDF its proper name, so the email attachment reads "Invoice INV-0001 Acme.pdf". */
-export function renameInCache(uri: string, fileName: string): string {
+export async function renameInCache(uri: string, fileName: string): Promise<string> {
   const src = new File(uri);
   const dest = new File(shareFolder(), fileName);
   if (dest.exists) dest.delete();
-  src.move(dest);
+  await src.move(dest);
   return dest.uri;
 }
 

@@ -75,7 +75,7 @@ export async function sendBackup(): Promise<Outcome> {
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save your latest changes, so no backup was made. Free up some space and try again.' };
     const data = getState().data;
     const name = `Plainbill backup ${isoDay(getState().today)}.json`;
-    const uri = cacheText(name, exportBackup(data, await logoBase64(data.business.logo), Date.now(), getState().sent));
+    const uri = await cacheText(name, exportBackup(data, await logoBase64(data.business.logo), Date.now(), getState().sent));
     return { result: (await shareFile(uri, name, 'Plainbill backup')) ? 'sent' : 'closed' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The backup file could not be made.') };
@@ -87,7 +87,7 @@ export async function sendCsv(): Promise<Outcome> {
     // Like the PDF and the backup: never hand over a spreadsheet of changes the phone could not save.
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save your latest changes, so no spreadsheet was made. Free up some space and try again.' };
     const name = `Plainbill invoices ${isoDay(getState().today)}.csv`;
-    const uri = cacheText(name, csv(getState().data));
+    const uri = await cacheText(name, csv(getState().data));
     return { result: (await shareFile(uri, name, 'Plainbill invoices')) ? 'sent' : 'closed' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The spreadsheet could not be made.') };

@@ -131,7 +131,7 @@ describe('on the phone: share files go to a dated folder and old ones are cleare
     expect([...disk.keys()].filter(k => k.startsWith('cache/share/'))).toEqual([]);
   });
 
-  it('a new spreadsheet lands in its own folder; day-old copies and loose old ones are gone, fresh ones stay', () => {
+  it('a new spreadsheet lands in its own folder; day-old copies and loose old ones are gone, fresh ones stay', async () => {
     const day = SHARE_KEEP_MS;
     const now = Date.now();
     disk.set('cache/share', { dir: true });
@@ -142,7 +142,7 @@ describe('on the phone: share files go to a dated folder and old ones are cleare
     disk.set('cache/Invoice INV-0000 Old.pdf', { dir: false });
     disk.set('cache/Print', { dir: true });
     const f = load();
-    const uri = f.cacheText('Plainbill invoices 2026-11-16.csv', 'a,b');
+    const uri = await f.cacheText('Plainbill invoices 2026-11-16.csv', 'a,b');
     expect(uri).toMatch(/^file:\/\/cache\/share\/\d+\/Plainbill invoices 2026-11-16\.csv$/);
     expect(disk.has(`cache/share/${now - 2 * day}/Invoice INV-0001 Acme.pdf`)).toBe(false);
     expect(disk.has(`cache/share/${now - 2 * day}`)).toBe(false);

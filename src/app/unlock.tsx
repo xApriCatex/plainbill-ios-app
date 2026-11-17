@@ -26,7 +26,7 @@ export default function Unlock() {
   useStore(s => s.month); // re-render when the month turns
 
   useEffect(() => {
-    loadPrice();
+    void loadPrice();
     return () => clearError();
   }, []);
 

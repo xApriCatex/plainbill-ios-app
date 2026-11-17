@@ -269,7 +269,7 @@ export function editBusiness(change: Partial<Omit<Data['business'], 'logo' | 'la
 /** Saves the new logo file, swaps it in and saves; the old file is removed only once that save is on the phone. */
 export async function setLogo(base64: string | null, ext = 'png'): Promise<void> {
   const old = state.data.business.logo;
-  const name = base64 ? saveLogo(base64, ext) : null;
+  const name = base64 ? await saveLogo(base64, ext) : null;
   commit({ ...state.data, business: { ...state.data.business, logo: name } });
   if ((await flush()) && old && old !== name) deleteLogo(old);
 }
@@ -326,7 +326,7 @@ export function pictureType(base64: string): string {
 export async function restore(c: Contents): Promise<void> {
   const old = state.data.business.logo;
   const ext = c.logo ? pictureType(c.logo) : 'png';
-  const logo = c.logo ? saveLogo(c.logo, ext) : null;
+  const logo = c.logo ? await saveLogo(c.logo, ext) : null;
   const before = state.data;
   const wasFailed = state.loadFailed;
   const wasSaveFailed = state.saveFailed;

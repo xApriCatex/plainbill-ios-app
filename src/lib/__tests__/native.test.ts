@@ -470,7 +470,9 @@ describe('the file on the phone', () => {
           step();
           disk[this.name] = { text: '' };
         }
-        write(t: string) {
+        // Like expo-file-system 58: the write and the move finish later (rule 43d).
+        async write(t: string) {
+          await new Promise(r => setTimeout(r, 1));
           step();
           disk[this.name] = { text: t };
         }
@@ -478,7 +480,8 @@ describe('the file on the phone', () => {
           step();
           delete disk[this.name];
         }
-        move(to: File) {
+        async move(to: File) {
+          await new Promise(r => setTimeout(r, 1));
           step();
           disk[to.name] = disk[this.name];
           delete disk[this.name];

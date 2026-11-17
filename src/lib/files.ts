@@ -1,6 +1,6 @@
 // Browser preview only: the logo is kept as a data: URI in the data itself; shared files become downloads.
 
-export function saveLogo(base64: string, ext: string): string {
+export async function saveLogo(base64: string, ext: string): Promise<string> {
   const types: Record<string, string> = { jpg: 'image/jpeg', heic: 'image/heic', gif: 'image/gif', webp: 'image/webp' };
   return `data:${types[ext] ?? 'image/png'};base64,${base64}`;
 }
@@ -26,14 +26,14 @@ export async function logoDataUri(name: string | null): Promise<string | null> {
   return logoSrc(name);
 }
 
-export function cacheText(fileName: string, text: string): string {
+export async function cacheText(fileName: string, text: string): Promise<string> {
   return URL.createObjectURL(new Blob([text], { type: fileName.endsWith('.csv') ? 'text/csv' : 'application/json' }));
 }
 
 /** Browser preview: shared files are downloads, so there is nothing to clear. */
 export function clearOldShares(_now?: number) {}
 
-export function renameInCache(uri: string, _fileName: string): string {
+export async function renameInCache(uri: string, _fileName: string): Promise<string> {
   return uri;
 }
 

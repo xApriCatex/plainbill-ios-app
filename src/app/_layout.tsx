@@ -24,7 +24,7 @@ export default function Layout() {
 
   useEffect(() => {
     init().catch(() => {});
-    startUnlock();
+    void startUnlock();
   }, []);
 
   useEffect(() => {

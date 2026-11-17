@@ -12,7 +12,6 @@ import { dueFrom, suggestions } from '@/lib/ops';
 import { sendPdf, sentThisSession } from '@/lib/send';
 import * as store from '@/lib/store';
 import { getState, useStore } from '@/lib/store';
-import { useUnlock } from '@/lib/unlock';
 import { notify } from '@/ui/ask';
 import { Button } from '@/ui/Button';
 import { DateField } from '@/ui/DateField';
@@ -51,7 +50,6 @@ export default function DocScreen() {
   const clients = useStore(s => s.data.clients);
   const businessName = useStore(s => s.data.business.name);
   const today = useStore(s => s.today);
-  const { unlimited } = useUnlock();
   const lines = useMemo(() => itemsOf(allItems, id), [allItems, id]);
 
   const [bad, setBad] = useState<ReadonlySet<string>>(new Set());
@@ -104,7 +102,7 @@ export default function DocScreen() {
       return;
     }
     setSending(true);
-    const r = await sendPdf(id, unlimited);
+    const r = await sendPdf(id);
     setSending(false);
     if (r.result === 'limit') {
       haptic.no();

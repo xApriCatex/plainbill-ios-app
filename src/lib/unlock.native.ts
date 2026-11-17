@@ -177,6 +177,13 @@ export async function buy() {
     set({ busy: false, error: NO_STORE });
     return;
   }
+  // Rule 43l: asked again at the moment of buying. An account that already owns it is unlocked, never charged
+  // twice, and a person who has left the app gets no purchase sheet in the background.
+  if (await owns()) return grant();
+  if (AppState.currentState !== 'active') {
+    set({ busy: false });
+    return;
+  }
   try {
     await iap.requestPurchase({ request: { apple: { sku: SKU } }, type: 'in-app' });
   } catch (e) {

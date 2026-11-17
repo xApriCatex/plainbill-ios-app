@@ -2,6 +2,7 @@
 // the 5th PDF that really left the phone. Never on first launch, never after a failure or the free limit. Apple
 // itself shows it at most 3 times a year and may show nothing; Plainbill never asks in its own words.
 import * as StoreReview from 'expo-store-review';
+import { AppState } from 'react-native';
 
 import { readText, writeText } from './storage';
 
@@ -36,6 +37,8 @@ async function countAndMaybeAsk(): Promise<void> {
     if (!(await StoreReview.isAvailableAsync())) return;
     // A moment's pause so the share sheet has gone and the person sees their sent invoice first.
     await new Promise(r => setTimeout(r, 1200));
+    // Rule 43l: the person may have left the app during the pause; never prompt in the background.
+    if (AppState.currentState !== 'active') return;
     await StoreReview.requestReview();
   } catch {
     // A rating prompt is never worth an error message.

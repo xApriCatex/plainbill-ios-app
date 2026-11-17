@@ -899,6 +899,75 @@ describe('review 5: every export waits for the save and stops if it failed', () 
   }
 });
 
+describe('43l: an outward step is re-checked at the moment it happens', () => {
+  const setApp = (s: string) => ((require('react-native').AppState as { currentState: string }).currentState = s);
+  afterEach(() => setApp('active'));
+
+  /** A store and the unlock code loaded together, as send.ts sees them. */
+  function storeWithUnlock() {
+    freshUnlock(); // resets the fake store and keychain
+    const store = freshStore(); // a fresh load of the app code, unlock included
+    const u = require('../unlock.native') as typeof import('../unlock.native');
+    const send = require('../send') as typeof import('../send');
+    return { store, u, send };
+  }
+  function invoice(store: typeof import('../store')) {
+    const id = store.createDoc('INV');
+    store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
+    return id;
+  }
+
+  it('a send reads Unlimited when its turn comes, not from the tap: a purchase made while it waited counts', async () => {
+    clear(mockSecrets);
+    mockShared = true;
+    const { store, u, send } = storeWithUnlock();
+    await store.init();
+    await u.startUnlock();
+    for (let k = 0; k < 3; k++) expect((await send.sendPdf(invoice(store))).result).toBe('sent');
+    const fourth = invoice(store);
+    expect((await send.sendPdf(fourth)).result).toBe('limit');
+    kit.onPurchase!({ productId: 'app.plainbill.unlimited' });
+    expect((await send.sendPdf(fourth)).result).toBe('sent');
+    await tick();
+    expect(store.getState().sent).toHaveLength(3); // an Unlimited send is never counted
+  });
+
+  it('no share sheet opens once the person has left the app', async () => {
+    clear(mockSecrets);
+    mockShared = true;
+    const { store, send } = storeWithUnlock();
+    await store.init();
+    const id = invoice(store);
+    setApp('background');
+    expect((await send.sendPdf(id)).result).toBe('closed');
+    expect((await send.sendBackup()).result).toBe('closed');
+    expect((await send.sendCsv()).result).toBe('closed');
+    expect(mockShares).toBe(0);
+    expect(store.getState().data.docs.find(d => d.id === id)!.status).toBe('DRAFT');
+    expect(store.getState().sent).toHaveLength(0);
+  });
+
+  it('Buy asks the store again first: an account that already owns it is unlocked, never shown the sheet', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    kit.owned = true;
+    kit.calls = [];
+    await u.buy();
+    expect(u.isUnlimited()).toBe(true);
+    expect(kit.calls.some(c => c[0] === 'requestPurchase')).toBe(false);
+  });
+
+  it('Buy shows no purchase sheet once the person has left the app', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    kit.calls = [];
+    setApp('background');
+    await u.buy();
+    expect(kit.calls.some(c => c[0] === 'requestPurchase')).toBe(false);
+    expect(u._state().busy).toBe(false);
+  });
+});
+
 describe('42b: the native calls really happen', () => {
   it('Buy asks Apple for the Unlimited product, and a purchase is finished with Apple', async () => {
     const { u, SKU } = freshUnlock();
@@ -988,75 +1057,6 @@ describe('42b: the native calls really happen', () => {
 });
 
 // Stryker survivors in unlock.native.ts (B3): each test below fails on a mutant that used to live.
-describe('43l: an outward step is re-checked at the moment it happens', () => {
-  const setApp = (s: string) => ((require('react-native').AppState as { currentState: string }).currentState = s);
-  afterEach(() => setApp('active'));
-
-  /** A store and the unlock code loaded together, as send.ts sees them. */
-  function storeWithUnlock() {
-    freshUnlock(); // resets the fake store and keychain
-    const store = freshStore(); // a fresh load of the app code, unlock included
-    const u = require('../unlock.native') as typeof import('../unlock.native');
-    const send = require('../send') as typeof import('../send');
-    return { store, u, send };
-  }
-  function invoice(store: typeof import('../store')) {
-    const id = store.createDoc('INV');
-    store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
-    return id;
-  }
-
-  it('a send reads Unlimited when its turn comes, not from the tap: a purchase made while it waited counts', async () => {
-    clear(mockSecrets);
-    mockShared = true;
-    const { store, u, send } = storeWithUnlock();
-    await store.init();
-    await u.startUnlock();
-    for (let k = 0; k < 3; k++) expect((await send.sendPdf(invoice(store))).result).toBe('sent');
-    const fourth = invoice(store);
-    expect((await send.sendPdf(fourth)).result).toBe('limit');
-    kit.onPurchase!({ productId: 'app.plainbill.unlimited' });
-    expect((await send.sendPdf(fourth)).result).toBe('sent');
-    await tick();
-    expect(store.getState().sent).toHaveLength(3); // an Unlimited send is never counted
-  });
-
-  it('no share sheet opens once the person has left the app', async () => {
-    clear(mockSecrets);
-    mockShared = true;
-    const { store, send } = storeWithUnlock();
-    await store.init();
-    const id = invoice(store);
-    setApp('background');
-    expect((await send.sendPdf(id)).result).toBe('closed');
-    expect((await send.sendBackup()).result).toBe('closed');
-    expect((await send.sendCsv()).result).toBe('closed');
-    expect(mockShares).toBe(0);
-    expect(store.getState().data.docs.find(d => d.id === id)!.status).toBe('DRAFT');
-    expect(store.getState().sent).toHaveLength(0);
-  });
-
-  it('Buy asks the store again first: an account that already owns it is unlocked, never shown the sheet', async () => {
-    const { u } = freshUnlock();
-    await u.startUnlock();
-    kit.owned = true;
-    kit.calls = [];
-    await u.buy();
-    expect(u.isUnlimited()).toBe(true);
-    expect(kit.calls.some(c => c[0] === 'requestPurchase')).toBe(false);
-  });
-
-  it('Buy shows no purchase sheet once the person has left the app', async () => {
-    const { u } = freshUnlock();
-    await u.startUnlock();
-    kit.calls = [];
-    setApp('background');
-    await u.buy();
-    expect(kit.calls.some(c => c[0] === 'requestPurchase')).toBe(false);
-    expect(u._state().busy).toBe(false);
-  });
-});
-
 describe('Unlimited on the phone: the details the screen reads', () => {
   const NO_STORE = "Couldn't reach the App Store. Check your connection and try again.";
   const buys = () => kit.calls.filter(c => c[0] === 'requestPurchase').length;
@@ -1269,4 +1269,3 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     expect(c.PRIVACY).toBe('https://xapricatex.github.io/plainbill/privacy.html');
   });
 });
-

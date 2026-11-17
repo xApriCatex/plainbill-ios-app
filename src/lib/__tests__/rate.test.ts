@@ -50,3 +50,16 @@ test('a damaged counter file is left alone', async () => {
   expect(mockFiles['rate.json']).toBe('{oops');
   expect(mockAsked).toEqual([]);
 });
+
+test('43l: no rating prompt once the person has left the app during the pause', async () => {
+  const RN = require('react-native') as { AppState: { currentState: string } };
+  const ask = afterSend(); // the first send: a prompt is due after the pause
+  RN.AppState.currentState = 'background';
+  try {
+    await ask;
+  } finally {
+    RN.AppState.currentState = 'active';
+  }
+  expect(sends()).toBe(1);
+  expect(mockAsked).toEqual([]);
+}, 10000);

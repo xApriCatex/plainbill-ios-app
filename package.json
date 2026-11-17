@@ -57,6 +57,7 @@
   "private": true,
   "jest": {
     "preset": "jest-expo",
+    "setupFiles": ["./jest.setup.js"],
     "testPathIgnorePatterns": ["/node_modules/", "/__tests__/scan-jsx.ts$"],
     "modulePathIgnorePatterns": ["<rootDir>/.stryker-tmp/"]
   }

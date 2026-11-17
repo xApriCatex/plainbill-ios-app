@@ -64,8 +64,9 @@ export default function BusinessScreen() {
         base64: true,
       });
       if (!out.base64) throw new Error('no picture data');
-      await store.setLogo(out.base64, 'png');
-      haptic.done();
+      // Rule 43s: the success tap only when the logo is saved; a failed save shows the not-saved banner instead.
+      if (await store.setLogo(out.base64, 'png')) haptic.done();
+      else haptic.no();
     } catch (e) {
       haptic.no();
       notify('The logo was not added', `That picture could not be read (${e instanceof Error ? e.message : String(e)}).`);

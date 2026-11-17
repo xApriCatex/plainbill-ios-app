@@ -1269,3 +1269,53 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     expect(c.PRIVACY).toBe('https://xapricatex.github.io/plainbill/privacy.html');
   });
 });
+
+// ---------- rules 43r-43t ----------
+describe('43r-43t: counted and confirmed only on what really happened', () => {
+  beforeEach(() => {
+    clear(mockSecrets);
+    mockSecretReads = 'ok';
+    mockSecretWrites = 'ok';
+    mockShared = true;
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('43r: a restore the phone could not save leaves the book era where it was', async () => {
+    const store = freshStore();
+    await store.init();
+    const era = store.getState().era;
+    const backup = store.readBackupText(require('../backup').exportBackup(store.getState().data, null));
+    mockWriteFails = true;
+    await expect(store.restore(backup)).rejects.toThrow(/could not save/);
+    expect(store.getState().era).toBe(era);
+  });
+
+  it('43s: setting a logo says whether it was saved', async () => {
+    const store = freshStore();
+    await store.init();
+    mockWriteFails = true;
+    expect(await store.setLogo('iVBORw0KGgo', 'png')).toBe(false);
+    mockWriteFails = false;
+    expect(await store.setLogo('iVBORw0KGgo', 'png')).toBe(true);
+  });
+
+  it('43t: a share sheet open across the turn of the month charges the month it was checked against', async () => {
+    const real = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask', 'performance', 'hrtime'] as const;
+    jest.useFakeTimers({ now: new Date(2026, 10, 30, 23, 59, 0), doNotFake: [...real] });
+    const store = freshStore();
+    const send = require('../send') as typeof import('../send');
+    await store.init();
+    const id = store.createDoc('INV');
+    store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
+    const number = store.getState().data.docs.find(d => d.id === id)!.number;
+    let release = () => {};
+    mockShareGate = new Promise<void>(r => (release = r));
+    const sending = send.sendPdf(id);
+    while (mockShares === 0) await tick();
+    jest.setSystemTime(new Date(2026, 11, 1, 0, 0, 30));
+    release();
+    expect((await sending).result).toBe('sent');
+    await tick();
+    expect(JSON.parse(mockSecrets.sent)).toEqual([`2026-11:${number}`]);
+  });
+});

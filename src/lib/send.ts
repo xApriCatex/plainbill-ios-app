@@ -58,7 +58,10 @@ async function sendOne(docId: number): Promise<Outcome> {
   // Sending the same invoice again in the same month is free; a fourth new one waits for Unlimited or next month.
   // Unlimited is read now, when this send's turn comes, never kept from the tap (rule 43l): a refund or a purchase
   // that landed while an earlier send waited counts.
-  if (doc.kind === 'INV' && !canSend(doc.number, isUnlimited())) return { result: 'limit' };
+  // The month is read once (rule 43t): a share sheet left open over the turn of the month charges the month it was
+  // checked against, never the next one.
+  const checkedAt = new Date();
+  if (doc.kind === 'INV' && !canSend(doc.number, isUnlimited(), checkedAt)) return { result: 'limit' };
   try {
     // Never send a PDF whose invoice and number are not safely on the phone.
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save this invoice, so it was not sent. Free up some space and try again.' };
@@ -72,7 +75,7 @@ async function sendOne(docId: number): Promise<Outcome> {
     if (same()?.status === 'DRAFT') setStatus(docId, 'SENT');
     // The free send is counted only once the send it pays for is on the phone; a failed save charges nothing
     // (APP-CHECKLIST rule 41d).
-    if ((await flush()) && doc.kind === 'INV' && !isUnlimited()) countSend(doc.number);
+    if ((await flush()) && doc.kind === 'INV' && !isUnlimited()) countSend(doc.number, checkedAt);
     return { result: 'sent' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The PDF could not be made.') };

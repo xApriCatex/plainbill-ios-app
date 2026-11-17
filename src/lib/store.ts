@@ -267,21 +267,24 @@ export function editBusiness(change: Partial<Omit<Data['business'], 'logo' | 'la
 }
 
 /** Saves the new logo file, swaps it in and saves; the old file is removed only once that save is on the phone. */
-export async function setLogo(base64: string | null, ext = 'png'): Promise<void> {
+/** True once the new logo is saved on the phone; false when the save failed (the banner says so and it is retried). */
+export async function setLogo(base64: string | null, ext = 'png'): Promise<boolean> {
   const old = state.data.business.logo;
   const name = base64 ? await saveLogo(base64, ext) : null;
   commit({ ...state.data, business: { ...state.data.business, logo: name } });
-  if ((await flush()) && old && old !== name) deleteLogo(old);
+  const saved = await flush();
+  if (saved && old && old !== name) deleteLogo(old);
+  return saved;
 }
 
 // ---- free sends ----
-export function canSend(number: string, unlocked: boolean): boolean {
-  return sends.canSend(state.sent, unlocked, new Date(), number);
+export function canSend(number: string, unlocked: boolean, now = new Date()): boolean {
+  return sends.canSend(state.sent, unlocked, now, number);
 }
 
 /** Counts one free send. Called only after the share sheet says the PDF went somewhere. */
-export function countSend(number: string) {
-  const sent = sends.countSend(state.sent, new Date(), number);
+export function countSend(number: string, now = new Date()) {
+  const sent = sends.countSend(state.sent, now, number);
   set({ sent });
   void writeSent();
 }
@@ -331,10 +334,13 @@ export async function restore(c: Contents): Promise<void> {
   const wasFailed = state.loadFailed;
   const wasSaveFailed = state.saveFailed;
   const wasRepaired = state.repaired;
+  const wasEra = state.era;
   set({ data: restored(state.data, c, logo), loadFailed: false, repaired: 0, era: state.era + 1 });
   if (!(await flush())) {
     // Could not write it: put things back as they were, and leave the old file alone.
-    set({ data: before, loadFailed: wasFailed, saveFailed: wasSaveFailed, repaired: wasRepaired });
+    // The book did not change, so its era goes back too (rule 43r): a send waiting on the share sheet still marks its
+    // own invoice sent.
+    set({ data: before, loadFailed: wasFailed, saveFailed: wasSaveFailed, repaired: wasRepaired, era: wasEra });
     if (logo) deleteLogo(logo);
     // What was there before is written again, so the save banner shows only if the phone still holds unsaved work.
     if (!wasFailed) void saveNow();

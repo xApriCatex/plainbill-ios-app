@@ -94,6 +94,11 @@ def check(flow, root, state):
     elif flow.startswith('04d-'):
         need(set(docs) == {'INV-0001', 'INV-0002', 'EST-0001'}, 'Keep deleted nothing: still three documents', sorted(docs))
         need(docs['INV-0002'].get('notes') == 'Quillfern by transfer', 'INV-0002 kept with its note', docs['INV-0002'].get('notes'))
+        # After the Cancel (Keep) every field of every stored row is exactly as just before it (43ao), not only counts.
+        was = state.get('file')
+        need(was is not None, 'a snapshot from the flow before Keep exists', None)
+        changed = sorted(k for k in set(was) | set(data) if was.get(k) != data.get(k))
+        need(data == was, 'every field of every stored row exactly as before Keep', changed)
     elif flow.startswith('05-'):
         backups = [p for p in root.rglob('Plainbill backup *.json')]
         if not backups:
@@ -112,7 +117,7 @@ def check(flow, root, state):
     for num in docs:
         seen.setdefault(num, ident(num))
     # A document's lines may change only in the flow that edits them; none of the later flows do.
-    return out, {'docs': {n: ident(n) for n in seen if n in docs}}
+    return out, {'docs': {n: ident(n) for n in seen if n in docs}, 'file': data}
 
 
 def main():

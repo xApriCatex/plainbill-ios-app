@@ -72,6 +72,7 @@ lock() {
 
 # The checker judges hand-made samples first, including ones that must fail (APP-CHECKLIST 43ad).
 python3 "$HERE/test_check_data.py" || { echo "ROBOT RUN FAILED: check_data.py misjudged its samples"; exit 1; }
+python3 "$HERE/scan_log.py" --selftest || { echo "ROBOT RUN FAILED: scan_log.py misjudged its samples"; exit 1; }
 
 # The flows, in order (APP-CHECKLIST 43ag): every one must exist and run, and a flow file not in this list fails
 # the run, so a deleted or added flow can never vanish or slip in silently. check_data.py fails a flow it has no
@@ -105,9 +106,15 @@ done
 # A run stopped between 04b and 04c must not leave the folder locked for anything read afterwards.
 lock off >/dev/null 2>&1 || true
 
-xcrun simctl spawn "$UDID" log show --last 30m --style compact \
-  --predicate "processImagePath CONTAINS \"$NAME\"" > "$OUT/app.log" 2>/dev/null || true
+# APP-CHECKLIST 43ai/43an: the app's own log never holds what the user typed: not whole, not half-typed, not one key
+# at a time (scan_log.py, self-tested above). A log that could not be collected, or is empty, proves nothing: it fails.
+if ! xcrun simctl spawn "$UDID" log show --last 30m --style compact \
+  --predicate "processImagePath CONTAINS \"$NAME\"" > "$OUT/app.log" 2> "$OUT/app-log-errors.txt"; then
+  echo "FAILED: collecting the app's log failed: $(head -c 300 "$OUT/app-log-errors.txt")"; FAILED=1
+fi
 grep -n -i -E "fatal|exception|crash" "$OUT/app.log" | tail -40 || true
+if [ ! -s "$OUT/app.log" ]; then echo "FAILED: the app log could not be read"; FAILED=1
+else python3 "$HERE/scan_log.py" "$OUT/app.log" "Bright Sparks Electrical" "Mrs Patel" "Rewire kitchen" Quillfern || FAILED=1; fi
 # Crash reports written since this run began (they can land a few seconds late).
 sleep 5
 CRASHES="$(find "$HOME/Library/Logs/DiagnosticReports" -type f -newer "$OUT/.started" -iname "*$NAME*" 2>/dev/null)"

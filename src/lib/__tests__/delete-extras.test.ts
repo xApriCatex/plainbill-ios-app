@@ -32,8 +32,9 @@ const linesOf = (d: Data, id: number) => d.items.filter(i => i.docId === id);
 
 test('the estimate deleted: the invoice made from it keeps its own lines and only loses the link', () => {
   const { d, inv1, est, inv2, inv3 } = fullBook();
-  expect(linesOf(d, est)).toHaveLength(3);
-  expect(linesOf(d, inv2)).toHaveLength(3);
+  // A new document starts with one blank line, so the estimate holds 4 and the invoice copied from it 4.
+  expect(linesOf(d, est)).toHaveLength(4);
+  expect(linesOf(d, inv2)).toHaveLength(4);
   const out = ops.deleteDocIfStill(d, est, docOf(d, est)!.status);
   expect(docOf(out, est)).toBeUndefined();
   expect(linesOf(out, est)).toEqual([]);
@@ -42,7 +43,7 @@ test('the estimate deleted: the invoice made from it keeps its own lines and onl
   for (const keep of [inv1, inv3]) expect(docOf(out, keep)).toEqual(docOf(d, keep));
   expect(out.clients).toEqual(d.clients);
   expect(out.business).toEqual(d.business);
-  expect(out.items).toHaveLength(d.items.length - 3);
+  expect(out.items).toHaveLength(d.items.length - 4);
 });
 
 test('a sent invoice in the middle deleted: both neighbours keep every field and line, its lines are gone', () => {

@@ -106,6 +106,14 @@ def keep_deleted(d):
     d['items'] = [i for i in d['items'] if i['docId'] != 3]
 
 
+def keep_rewrote_field(d):  # the Cancel quietly changed a client's name: every count and record id still right
+    d['clients'][0]['name'] = d['clients'][0]['name'] + ' Ltd'
+
+
+def keep_changed_business(d):
+    d['business']['paymentNotes'] = 'changed'
+
+
 CASES = [
     ('every flow on what the app really saves passes', ALL, None, True),
     ('INV-0002 replaced under the same number fails', ALL, ('04c-save-catches-up', swap_ids), False),
@@ -113,6 +121,8 @@ CASES = [
     ('a note saved while the disk refused fails', ALL, ('04b-save-refused', refused_but_saved), False),
     ('the caught-up note on the wrong invoice fails', ALL, ('04c-save-catches-up', note_on_wrong_doc), False),
     ('an invoice gone after Keep fails', ALL, ('04d-delete-kept', keep_deleted), False),
+    ('a field rewritten by Keep fails (43ao)', ALL, ('04d-delete-kept', keep_rewrote_field), False),
+    ('a business setting changed by Keep fails (43ao)', ALL, ('04d-delete-kept', keep_changed_business), False),
     ('a flow with no check fails', ALL[:2] + ['06-new-flow'], None, False),
 ]
 

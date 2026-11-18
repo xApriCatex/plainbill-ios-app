@@ -1,0 +1,21 @@
+# Room again (APP-CHECKLIST 43ah): run.sh has made the documents folder writable again, with the app still on the
+# editor from 04b. Nothing is typed and Try again is not pressed: the app is sent to the home screen and brought back,
+# as a person switching apps would, and the waiting note must save by itself. run.sh then finds it in the file, once,
+# with every other document unchanged.
+appId: app.plainbill
+name: A refused save catches up by itself
+---
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "From estimate EST-0001"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Saved as you type\\. Works offline\\."
+    direction: DOWN
+    timeout: 30000
+- assertNotVisible: "Changes are NOT being saved.*"
+- assertVisible: "Quillfern by transfer"
+- takeScreenshot: 14b-save-caught-up

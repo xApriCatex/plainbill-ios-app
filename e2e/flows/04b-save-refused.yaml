@@ -1,0 +1,30 @@
+# Saving refused by the disk (APP-CHECKLIST 43ah): before this flow run.sh makes the app's documents folder
+# read-only, as a full phone would refuse the write. Typing a note on INV-0002 must then say plainly that changes are
+# NOT being saved, and the saved file must still hold the invoice as it was. The flow ends there, on the editor, so
+# run.sh checks the file before anything else is tapped (43al). Runs after 04 (INV-0001 sent, INV-0002 a draft).
+appId: app.plainbill
+name: A refused save says so
+---
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "Mrs Patel, INV-0002, \\$125\\.00, Draft"
+    timeout: 60000
+- tapOn: "Mrs Patel, INV-0002, .*"
+- extendedWaitUntil:
+    visible: "From estimate EST-0001"
+    timeout: 15000
+- scrollUntilVisible:
+    element: "Notes \\(payment details, thanks\\)"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Notes \\(payment details, thanks\\)"
+- inputText: "Quillfern by transfer"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Changes are NOT being saved: the phone could not write them\\..*"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "Try again"
+- assertNotVisible: "Saved as you type\\. Works offline\\."
+- takeScreenshot: 14a-save-refused

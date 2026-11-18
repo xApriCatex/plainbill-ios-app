@@ -51,7 +51,7 @@ check_data() {
   local DATA
   for _ in $(seq 1 10); do
     DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)"
-    if [ -n "$DATA" ] && python3 "$HERE/check_data.py" "$1" "$DATA" > "$OUT/$1-data.txt" 2>&1; then
+    if [ -n "$DATA" ] && python3 "$HERE/check_data.py" "$1" "$DATA" "$OUT/ids.json" > "$OUT/$1-data.txt" 2>&1; then
       cat "$OUT/$1-data.txt"; return 0
     fi
     sleep 2
@@ -60,21 +60,49 @@ check_data() {
   return 1
 }
 
+# A full phone, made on purpose (APP-CHECKLIST 43ah): "lock on" makes the app's documents folder read-only, so the
+# real app's real save is refused; "lock off" gives the room back.
+lock() {
+  local DOCS
+  DOCS="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)/Documents"
+  if [ ! -d "$DOCS" ]; then echo "FAILED: no documents folder to lock"; return 1; fi
+  if [ "$1" = on ]; then chmod a-w "$DOCS" && [ ! -w "$DOCS" ] && echo "Documents folder read-only (a full phone)"
+  else chmod u+w "$DOCS" && [ -w "$DOCS" ] && echo "Documents folder writable again"; fi
+}
+
+# The checker judges hand-made samples first, including ones that must fail (APP-CHECKLIST 43ad).
+python3 "$HERE/test_check_data.py" || { echo "ROBOT RUN FAILED: check_data.py misjudged its samples"; exit 1; }
+
+# The flows, in order (APP-CHECKLIST 43ag): every one must exist and run, and a flow file not in this list fails
+# the run, so a deleted or added flow can never vanish or slip in silently. check_data.py fails a flow it has no
+# check for.
+FLOWS="01-first-run 02-invoice 03-send-pdf 04-estimate-to-invoice 04b-save-refused 04c-save-catches-up 04d-delete-kept 05-unlimited-and-backup"
 FAILED=0
-for FLOW in "$HERE"/flows/*.yaml; do
-  F="$(basename "$FLOW" .yaml)"
+for X in "$HERE"/flows/*.yaml; do
+  case " $FLOWS " in *" $(basename "$X" .yaml) "*) ;; *) echo "FAILED: flow $(basename "$X") is not in the list in run.sh"; FAILED=1 ;; esac
+done
+for F in $FLOWS; do
+  FLOW="$HERE/flows/$F.yaml"
   echo "==== $F ===="
+  if [ ! -f "$FLOW" ]; then echo "FAILED: flow $F.yaml is missing"; FAILED=1; break; fi
+  case "$F" in
+    04b-*) lock on || { FAILED=1; break; } ;;
+    04c-*) lock off || { FAILED=1; break; } ;;
+  esac
   maestro --device "$UDID" test "$FLOW"     --test-output-dir="$OUT/$F" --debug-output="$OUT/$F/debug" --flatten-debug-output     --format=JUNIT --output="$OUT/$F.xml"
   CODE=$?
   if [ $CODE -ne 0 ]; then
     FAILED=1
     echo "FAILED: $F (exit $CODE)."
     xcrun simctl io "$UDID" screenshot "$OUT/$F-at-failure.png" >/dev/null 2>&1 || true
+    python3 "$HERE/failure_report.py" "$OUT/$F" "$UDID" || true
     # Every later flow builds on the documents the earlier ones made: after a failure nothing else can pass.
     break
   fi
   check_data "$F" || { FAILED=1; break; }
 done
+# A run stopped between 04b and 04c must not leave the folder locked for anything read afterwards.
+lock off >/dev/null 2>&1 || true
 
 xcrun simctl spawn "$UDID" log show --last 30m --style compact \
   --predicate "processImagePath CONTAINS \"$NAME\"" > "$OUT/app.log" 2>/dev/null || true

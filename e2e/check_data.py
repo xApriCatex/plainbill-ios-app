@@ -1,77 +1,131 @@
 """What Plainbill really saved, read from its own file after each robot flow (App Pipeline/PLAYBOOK-qa.md).
 
-    python3 check_data.py <flow name> <app data container>
+    python3 check_data.py <flow name> <app data container> <state file>
 
 The screen saying "Saved" is not proof: this opens plainbill.json (and the files the app shared) and checks them.
+Each document and client is tied to its id across flows (APP-CHECKLIST 43aj): the state file keeps what the
+earlier flows saw, so a document silently replaced, renumbered or duplicated fails even when every count is right.
+A flow with no check here fails (43ag). Its own sample test is test_check_data.py (43ad).
 Prints each check; exits 1 on the first that fails.
 """
 import json
 import sys
 from pathlib import Path
 
-flow, root = sys.argv[1], Path(sys.argv[2])
+
+class Fail(Exception):
+    pass
 
 
-def fail(msg):
-    print(f'FAILED: {msg}')
-    sys.exit(1)
+def check(flow, root, state):
+    """Checks the container after `flow`; returns the lines to print and the new state. Raises Fail."""
+    root = Path(root)
+    out = []
+
+    def fail(msg):
+        raise Fail(msg)
+
+    def need(cond, what, got):
+        if not cond:
+            fail(f'{what}: got {got!r}')
+        out.append(f'Saved file: {what} (ok)')
+
+    files = [p for p in root.rglob('plainbill.json') if p.is_file()]
+    if not files:
+        fail('no plainbill.json in the app container')
+    data = json.loads(files[0].read_text(encoding='utf-8'))
+    docs = {d['number']: d for d in data.get('docs', [])}
+    if len(docs) != len(data.get('docs', [])):
+        fail('two documents share a number: %r' % [d['number'] for d in data['docs']])
+    clients = {c['id']: c['name'] for c in data.get('clients', [])}
+    items = data.get('items', [])
+    name = data.get('business', {}).get('name')
+
+    def lines(num):
+        d = docs[num]
+        return [(i['description'], i['qtyMilli'], i['unitCents']) for i in items if i['docId'] == d['id']]
+
+    # Every document an earlier flow saw is still the same record: same id, same client, same lines.
+    def ident(num):
+        d = docs[num]
+        return {'id': d['id'], 'client': clients.get(d['clientId']), 'lines': [list(x) for x in lines(num)]}
+
+    seen = dict(state.get('docs', {}))
+    for num, was in seen.items():
+        need(num in docs, f'{num} still there', sorted(docs))
+        need(ident(num) == was, f'{num} still the same record (id {was["id"]}, its client and lines)', ident(num))
+
+    if flow.startswith('01-'):
+        need(name == 'Bright Sparks Electrical', 'business name stored', name)
+        need(not docs, 'no documents yet', list(docs))
+    elif flow.startswith('02-'):
+        need(list(clients.values()) == ['Mrs Patel'], 'one client, Mrs Patel', list(clients.values()))
+        need(list(docs) == ['INV-0001'], 'one document, INV-0001', list(docs))
+        d = docs['INV-0001']
+        need(d['status'] == 'DRAFT' and clients.get(d['clientId']) == 'Mrs Patel', 'INV-0001 a draft for Mrs Patel',
+             (d['status'], clients.get(d['clientId'])))
+        need(lines('INV-0001') == [('Rewire kitchen', 2000, 12500)], 'its line: Rewire kitchen, 2 x 125.00', lines('INV-0001'))
+        need(d['taxRate'] == 10000, 'tax 10%', d['taxRate'])
+    elif flow.startswith('03-'):
+        need(set(docs) == {'INV-0001'}, 'still one document', sorted(docs))
+        need(docs['INV-0001']['status'] == 'SENT', 'INV-0001 sent', docs['INV-0001']['status'])
+        pdfs = [p for p in root.rglob('*.pdf') if 'INV-0001' in p.name]
+        need(bool(pdfs) and pdfs[0].read_bytes()[:4] == b'%PDF', 'a real PDF named for INV-0001 was shared',
+             [p.name for p in pdfs])
+    elif flow.startswith('04-'):
+        need(set(docs) == {'INV-0001', 'INV-0002', 'EST-0001'}, 'three documents', sorted(docs))
+        est, inv = docs['EST-0001'], docs['INV-0002']
+        need(est['status'] == 'CONVERTED', 'EST-0001 turned into an invoice', est['status'])
+        need(inv['status'] == 'DRAFT' and inv['fromEstimateId'] == est['id'], 'INV-0002 a draft made from EST-0001',
+             (inv['status'], inv['fromEstimateId'], est['id']))
+        need(lines('INV-0002') == [('Rewire kitchen', 1000, 12500)], 'its line copied from the estimate', lines('INV-0002'))
+        need(docs['INV-0001']['status'] == 'SENT', 'INV-0001 still sent', docs['INV-0001']['status'])
+    elif flow.startswith('04b-'):
+        # The disk refused: the note typed on INV-0002 is nowhere in the file.
+        need(set(docs) == {'INV-0001', 'INV-0002', 'EST-0001'}, 'still three documents', sorted(docs))
+        need(docs['INV-0002'].get('notes', '') == '', 'INV-0002 note not saved while the disk refused', docs['INV-0002'].get('notes'))
+        need('Quillfern' not in files[0].read_text(encoding='utf-8'), 'the refused words are nowhere in the file', '')
+    elif flow.startswith('04c-'):
+        need(set(docs) == {'INV-0001', 'INV-0002', 'EST-0001'}, 'still three documents', sorted(docs))
+        need(docs['INV-0002'].get('notes') == 'Quillfern by transfer', 'INV-0002 note saved by itself once there was room',
+             docs['INV-0002'].get('notes'))
+        need(docs['INV-0001'].get('notes', '') == '' and docs['EST-0001'].get('notes', '') == '',
+             'no other document got the note', (docs['INV-0001'].get('notes'), docs['EST-0001'].get('notes')))
+    elif flow.startswith('04d-'):
+        need(set(docs) == {'INV-0001', 'INV-0002', 'EST-0001'}, 'Keep deleted nothing: still three documents', sorted(docs))
+        need(docs['INV-0002'].get('notes') == 'Quillfern by transfer', 'INV-0002 kept with its note', docs['INV-0002'].get('notes'))
+    elif flow.startswith('05-'):
+        backups = [p for p in root.rglob('Plainbill backup *.json')]
+        if not backups:
+            fail('no backup file shared')
+        text = backups[0].read_text(encoding='utf-8')
+        need('Bright Sparks Electrical' in text and 'INV-0002' in text and 'EST-0001' in text,
+             f'backup {backups[0].name} holds the business and every document', len(text))
+        back = json.loads(text)
+        out.append('Saved file: backup is valid JSON (ok)')
+        bdocs = {d['number']: d['id'] for d in back.get('docs', [])} if isinstance(back, dict) else {}
+        want = {n: d['id'] for n, d in docs.items()}
+        need(bdocs == want, 'backup holds every document under its own id', bdocs)
+    else:
+        fail(f'no stored-data check for flow {flow} (add one to check_data.py)')
+
+    for num in docs:
+        seen.setdefault(num, ident(num))
+    # A document's lines may change only in the flow that edits them; none of the later flows do.
+    return out, {'docs': {n: ident(n) for n in seen if n in docs}}
 
 
-def ok(msg):
-    print(f'Saved file: {msg} (ok)')
+def main():
+    flow, root, state_file = sys.argv[1], sys.argv[2], Path(sys.argv[3])
+    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    try:
+        out, new = check(flow, root, state)
+    except Fail as e:
+        print(f'FAILED: {e}')
+        sys.exit(1)
+    print('\n'.join(out))
+    state_file.write_text(json.dumps(new))
 
 
-files = list(root.rglob('plainbill.json'))
-if not files:
-    fail('no plainbill.json in the app container')
-data = json.loads(files[0].read_text(encoding='utf-8'))
-docs = {d['number']: d for d in data.get('docs', [])}
-clients = {c['id']: c['name'] for c in data.get('clients', [])}
-items = data.get('items', [])
-name = data.get('business', {}).get('name')
-
-
-def lines(num):
-    d = docs[num]
-    return [(i['description'], i['qtyMilli'], i['unitCents']) for i in items if i['docId'] == d['id']]
-
-
-def need(cond, what, got):
-    if not cond:
-        fail(f'{what}: got {got!r}')
-    ok(what)
-
-
-if flow.startswith('01-'):
-    need(name == 'Bright Sparks Electrical', 'business name stored', name)
-    need(not docs, 'no documents yet', list(docs))
-elif flow.startswith('02-'):
-    need(list(clients.values()) == ['Mrs Patel'], 'one client, Mrs Patel', list(clients.values()))
-    need(list(docs) == ['INV-0001'], 'one document, INV-0001', list(docs))
-    d = docs['INV-0001']
-    need(d['status'] == 'DRAFT' and clients.get(d['clientId']) == 'Mrs Patel', 'INV-0001 a draft for Mrs Patel',
-         (d['status'], clients.get(d['clientId'])))
-    need(lines('INV-0001') == [('Rewire kitchen', 2000, 12500)], 'its line: Rewire kitchen, 2 x 125.00', lines('INV-0001'))
-    need(d['taxRate'] == 10000, 'tax 10%', d['taxRate'])
-elif flow.startswith('03-'):
-    need(docs['INV-0001']['status'] == 'SENT', 'INV-0001 sent', docs['INV-0001']['status'])
-    pdfs = [p for p in root.rglob('*.pdf') if 'INV-0001' in p.name]
-    need(bool(pdfs) and pdfs[0].read_bytes()[:4] == b'%PDF', 'a real PDF named for INV-0001 was shared',
-         [p.name for p in pdfs])
-elif flow.startswith('04-'):
-    need(set(docs) == {'INV-0001', 'INV-0002', 'EST-0001'}, 'three documents', sorted(docs))
-    est, inv = docs['EST-0001'], docs['INV-0002']
-    need(est['status'] == 'CONVERTED', 'EST-0001 turned into an invoice', est['status'])
-    need(inv['status'] == 'DRAFT' and inv['fromEstimateId'] == est['id'], 'INV-0002 a draft made from EST-0001',
-         (inv['status'], inv['fromEstimateId'], est['id']))
-    need(lines('INV-0002') == [('Rewire kitchen', 1000, 12500)], 'its line copied from the estimate', lines('INV-0002'))
-    need(docs['INV-0001']['status'] == 'SENT', 'INV-0001 still sent', docs['INV-0001']['status'])
-elif flow.startswith('05-'):
-    backups = [p for p in root.rglob('Plainbill backup *.json')]
-    if not backups:
-        fail('no backup file shared')
-    text = backups[0].read_text(encoding='utf-8')
-    need('Bright Sparks Electrical' in text and 'INV-0002' in text and 'EST-0001' in text,
-         f'backup {backups[0].name} holds the business and every document', len(text))
-    json.loads(text)
-    ok('backup is valid JSON')
+if __name__ == '__main__':
+    main()

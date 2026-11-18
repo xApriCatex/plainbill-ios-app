@@ -1,0 +1,29 @@
+# Delete, answered Keep (APP-CHECKLIST 43am): nothing may go. The flow ends on the editor, so run.sh checks every
+# document is still there by id and content before the next flow (43al). Runs after 04c.
+appId: app.plainbill
+name: Delete an invoice, then Keep it
+---
+- launchApp:
+    stopApp: false
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "From estimate EST-0001"
+    timeout: 30000
+- tapOn: "More"
+- extendedWaitUntil:
+    visible: "Delete"
+    timeout: 10000
+- tapOn: "Delete"
+- extendedWaitUntil:
+    visible: "Delete INV-0002\\?"
+    timeout: 10000
+- tapOn:
+    text: "Keep"
+    below: "Delete INV-0002\\?"
+- extendedWaitUntil:
+    notVisible: "Delete INV-0002\\?"
+    timeout: 10000
+# Still on the invoice, not sent back to the list.
+- assertVisible: "From estimate EST-0001"
+- assertVisible: "Client, Mrs Patel"
+- takeScreenshot: 14c-delete-kept

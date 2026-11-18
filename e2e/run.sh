@@ -3,6 +3,7 @@
 #   e2e/run.sh <path to the built .app> [output folder]
 # Needs: Xcode, Maestro on PATH, python3 with Pillow.
 set -uo pipefail
+RUN_STARTED="$(date '+%Y-%m-%d %H:%M:%S')"  # the app log is read from here, however long the run takes
 APP="$1"
 OUT="${2:-e2e-out}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -116,7 +117,7 @@ lock off >/dev/null 2>&1 || true
 
 # APP-CHECKLIST 43ai/43an: the app's own log never holds what the user typed: not whole, not half-typed, not one key
 # at a time (scan_log.py, self-tested above). A log that could not be collected, or is empty, proves nothing: it fails.
-if ! xcrun simctl spawn "$UDID" log show --last 30m --style compact \
+if ! xcrun simctl spawn "$UDID" log show --start "$RUN_STARTED" --style compact \
   --predicate "processImagePath CONTAINS \"$NAME\"" > "$OUT/app.log" 2> "$OUT/app-log-errors.txt"; then
   echo "FAILED: collecting the app's log failed: $(head -c 300 "$OUT/app-log-errors.txt")"; FAILED=1
 fi

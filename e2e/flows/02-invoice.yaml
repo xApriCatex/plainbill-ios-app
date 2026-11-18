@@ -44,7 +44,10 @@ name: A new invoice with a new client
 - tapOn:
     text: "Qty"
     index: 1
-- eraseText: 6
+- repeat:
+    times: 6
+    commands:
+      - pressKey: Backspace
 - inputText: "2"
 - tapOn:
     text: "Price"

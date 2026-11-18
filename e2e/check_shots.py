@@ -17,7 +17,8 @@ from PIL import Image
 FLOOR = 0.01
 EXPECTED = ['01-home-empty', '02-my-business', '03-new-invoice', '04-new-client', '05-invoice-filled',
             '06-home-after-restart', '07-share-sheet', '08-sent', '09-line-offer', '10-converted', '11-estimates',
-            '12-unlimited', '13-backup-share', '14-after-backup']
+            '12-unlimited', '13-backup-share', '14-after-backup', '14a-save-refused', '14b-save-caught-up',
+            '14c-delete-kept']
 
 
 def ink(path):

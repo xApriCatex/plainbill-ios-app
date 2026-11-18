@@ -78,6 +78,7 @@ python3 "$HERE/test_check_data.py" || { echo "ROBOT RUN FAILED: check_data.py mi
 # check for.
 FLOWS="01-first-run 02-invoice 03-send-pdf 04-estimate-to-invoice 04b-save-refused 04c-save-catches-up 04d-delete-kept 05-unlimited-and-backup"
 FAILED=0
+rm -f "$OUT/ids.json"  # each run ties documents to their ids from scratch
 for X in "$HERE"/flows/*.yaml; do
   case " $FLOWS " in *" $(basename "$X" .yaml) "*) ;; *) echo "FAILED: flow $(basename "$X") is not in the list in run.sh"; FAILED=1 ;; esac
 done

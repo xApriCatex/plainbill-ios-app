@@ -20,6 +20,7 @@ name: First run stores the business name
 - tapOn:
     text: "Business name"
     index: 1
+    retryTapIfNoChange: false
 - inputText: "Bright Sparks Electrical"
 - takeScreenshot: 02-my-business
 # Closed and opened again: the app starts on its list, and the name it was given keeps the reminder away.

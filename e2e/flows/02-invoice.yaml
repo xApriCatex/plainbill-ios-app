@@ -26,6 +26,7 @@ name: A new invoice with a new client
 - tapOn:
     text: "Name"
     index: 1
+    retryTapIfNoChange: false
 - inputText: "Mrs Patel"
 - takeScreenshot: 04-new-client
 # The client was set on the invoice when it was made: after a restart the list shows it, still empty and a draft.
@@ -44,6 +45,7 @@ name: A new invoice with a new client
 - tapOn:
     text: "Qty"
     index: 1
+    retryTapIfNoChange: false
 - repeat:
     times: 6
     commands:
@@ -52,6 +54,7 @@ name: A new invoice with a new client
 - tapOn:
     text: "Price"
     index: 1
+    retryTapIfNoChange: false
 - inputText: "125"
 # The line's amount follows the typing: 2 x $125.00.
 - extendedWaitUntil:
@@ -65,6 +68,7 @@ name: A new invoice with a new client
 - tapOn:
     text: "Tax %"
     index: 1
+    retryTapIfNoChange: false
 - inputText: "10"
 - hideKeyboard
 - scrollUntilVisible:

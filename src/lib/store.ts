@@ -239,9 +239,8 @@ export const NUMBERS_FULL = ops.NUMBERS_FULL;
 /** False once no unused number is left for [kind]: then nothing is created (two documents never share a number). */
 export const numbersLeft = (kind: Kind) => ops.numbersLeft(state.data, kind);
 
-/** The new document's id, or null when no number is left (say NUMBERS_FULL). */
-export function createDoc(kind: Kind): number | null {
-  if (!ops.numbersLeft(state.data, kind)) return null;
+/** The new document's id. Throws NUMBERS_FULL (and creates nothing) when no number is left: ask numbersLeft first. */
+export function createDoc(kind: Kind): number {
   const r = ops.newDoc(state.data, kind, dayOf(new Date()));
   commit(r.data);
   return r.id;

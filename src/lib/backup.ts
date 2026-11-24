@@ -354,7 +354,7 @@ function parse(o: Obj, phoneCurrency: string): Contents {
   // old documents may keep theirs, but new work must not start in it: the phone's own currency takes its place, and
   // the person is told before and after the restore.
   let note: string | null = null;
-  if (!canBillIn(business.currency)) {
+  if (/^[A-Z]{3}$/.test(business.currency) && !canBillIn(business.currency)) {
     note = `The backup's default currency ${business.currency} is one Plainbill cannot bill in exactly, so new documents will use ${phoneCurrency}. Change it in My business.`;
     business.currency = phoneCurrency;
   }

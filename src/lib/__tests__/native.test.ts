@@ -700,10 +700,10 @@ describe('review 1: a field missing from the file is a repair, never a quiet def
     delete raw.items[0].unitCents;
     const r = repair(raw);
     expect(r.fixed).toBeGreaterThan(0);
-    expect(r.data.items[0]).toMatchObject({ description: 'Roof', review: true });
+    expect(r.data.items[0]).toMatchObject({ description: 'Roof', review: 'price' });
     const noQty = await savedFile();
     delete noQty.items[0].qtyMilli;
-    expect(repair(noQty).data.items[0].review).toBe(true);
+    expect(repair(noQty).data.items[0].review).toBe('qty');
   });
 
   it('a missing list of lines, or a missing text field, is counted', async () => {

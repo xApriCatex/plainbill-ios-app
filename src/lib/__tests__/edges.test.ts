@@ -120,7 +120,7 @@ describe('numbers', () => {
     expect(nextNumber('INV', docs, 7)).toBe(43);
     expect(nextNumber('INV', docs, 100)).toBe(101);
     expect(nextNumber('EST', docs, 0)).toBe(901);
-    expect(nextNumber('INV', [], MAX_NO)).toBe(MAX_NO);
+    expect(nextNumber('INV', [], MAX_NO)).toBeNull();
   });
 
   it('an empty document dropped after a later one keeps its number used', () => {

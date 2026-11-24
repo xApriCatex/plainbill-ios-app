@@ -65,11 +65,10 @@ export default function Home() {
       haptic.decide();
       if (tab === 'CLIENTS') router.push({ pathname: '/client/[id]', params: { id: String(store.createClient()), fresh: '1' } });
       else {
-        const id = store.createDoc(tab as Kind);
-        if (id == null) {
+        if (!store.numbersLeft(tab as Kind)) {
           haptic.no();
           notify('No numbers left', store.NUMBERS_FULL);
-        } else openDoc(id, true);
+        } else openDoc(store.createDoc(tab as Kind), true);
       }
     });
 

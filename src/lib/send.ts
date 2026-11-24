@@ -8,7 +8,7 @@ import { cacheText, logoBase64, logoDataUri } from './files';
 import { isoDay } from './model';
 import { fileName, pdfHtml, shareTitle } from './pdf';
 import { pdfFile, shareFile } from './share';
-import { canSend, countSend, flush, getState, reloadSentIfNeeded, sentKnown, setStatus } from './store';
+import { canSend, flush, getState, noteSend, reloadSentIfNeeded, sentKnown, setStatus } from './store';
 import { isUnlimited } from './unlock';
 
 /** [unsaved]: the file left the phone, but what that changed (the invoice marked sent) could not be saved yet. */
@@ -16,7 +16,7 @@ export type Outcome = { result: 'sent' | 'closed' | 'limit' | 'failed'; message?
 
 /** Said when the PDF went but the phone refused to save the invoice as sent. */
 export const SENT_UNSAVED =
-  'The PDF was shared, but the phone could not save this invoice as sent, so it still shows as a draft. Free up some space; Plainbill saves it as soon as it can.';
+  'The PDF was shared, but the phone could not save that, so after Plainbill closes this document may show as it was before. Free up some space; Plainbill saves it as soon as it can.';
 
 function locale(): string | undefined {
   try {
@@ -66,6 +66,10 @@ async function sendOne(docId: number): Promise<Outcome> {
   // The month is read once (rule 43t): a share sheet left open over the turn of the month charges the month it was
   // checked against, never the next one.
   const checkedAt = new Date();
+  // A free send needs the count: a keychain still unreadable after asking again could hide the month's sends.
+  if (doc.kind === 'INV' && !isUnlimited() && !sentKnown()) {
+    return { result: 'failed', message: 'The phone would not let Plainbill read its count of free invoices. Unlock the phone and try again.' };
+  }
   if (doc.kind === 'INV' && !canSend(doc.number, isUnlimited(), checkedAt)) return { result: 'limit' };
   try {
     // Never send a PDF whose invoice and number are not safely on the phone.
@@ -81,10 +85,12 @@ async function sendOne(docId: number): Promise<Outcome> {
     // A draft that has gone to the client is sent (its client details are kept as they were), written at once so
     // the app being closed straight after cannot leave it a draft. Only if it is still the same document.
     if (same()?.status === 'DRAFT') setStatus(docId, 'SENT');
-    // The free send is counted only once the send it pays for is on the phone; a failed save charges nothing
-    // (APP-CHECKLIST rule 41d).
-    if (!(await flush())) return { result: 'sent', unsaved: true, message: SENT_UNSAVED };
-    if (doc.kind === 'INV' && !isUnlimited()) countSend(doc.number, checkedAt);
+    // The free send is counted now, in memory, so it rides in the same book save as the new status (both land or
+    // neither does; a failed save keeps both for the retry), and the keychain copy is written after it.
+    if (doc.kind === 'INV' && !isUnlimited()) noteSend(doc.number, checkedAt);
+    const saved = await flush();
+    await reloadSentIfNeeded();
+    if (!saved) return { result: 'sent', unsaved: true, message: SENT_UNSAVED };
     return { result: 'sent' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The PDF could not be made.') };

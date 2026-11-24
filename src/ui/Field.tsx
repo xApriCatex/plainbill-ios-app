@@ -77,6 +77,7 @@ export function NumberField({
   onBad,
   bad = 'Not a number',
   always = false,
+  reset,
   ...p
 }: Base & {
   value: number;

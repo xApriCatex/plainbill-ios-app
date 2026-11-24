@@ -45,22 +45,43 @@ export function isUnlimited() {
 }
 
 // The unlock is remembered twice, in the keychain and in a small file, so one store refusing its write never costs a
-// paid owner Unlimited at the next offline start. A copy that did not take is written again at the next check.
-let unremembered: '1' | '0' | null = null;
-async function remember(v: '1' | '0') {
-  unremembered = v;
-  const file = Promise.resolve(CACHE_FILE)
-    .then(n => writeText(n, v))
-    .then(
-    () => true,
-    () => false,
-  );
-  const [a, b] = await Promise.all([writeSecret(CACHE_KEY, v).catch(() => false), file]);
-  if (a && b && unremembered === v) unremembered = null;
+// paid owner Unlimited at the next offline start. Each copy says when it was written ("1:<ms>"): at start the newest
+// wins, so a refund written to one copy is never undone by an older "owned" in the other (APP-CHECKLIST rule 43bq).
+// A copy that did not take is written again, with its first time, at the next check. Writes run one at a time.
+let unremembered: string | null = null;
+let writes: Promise<unknown> = Promise.resolve();
+function remember(v: '1' | '0') {
+  return write(`${v}:${Date.now()}`);
+}
+function write(entry: string) {
+  unremembered = entry;
+  const run = writes.then(async () => {
+    const file = writeText(CACHE_FILE, entry).then(
+      () => true,
+      () => false,
+    );
+    const [a, b] = await Promise.all([writeSecret(CACHE_KEY, entry).catch(() => false), file]);
+    if (a && b && unremembered === entry) unremembered = null;
+  });
+  writes = run.catch(() => undefined);
+  return run;
 }
 
-/** Tests only: a remembered value one of the two copies has not taken yet. */
-export const _unremembered = () => unremembered;
+/** The newer of the two copies' answers ("1", "0"), or null when neither reads. Copies from before the time was kept
+ *  count as oldest; between two of those, "owned" wins (StoreKit's own answer follows and corrects it). */
+export function newestCopy(...copies: unknown[]): '1' | '0' | null {
+  let best: { v: '1' | '0'; t: number } | null = null;
+  for (const c of copies) {
+    const m = typeof c === 'string' ? /^([01])(?::(\d{1,15}))?$/.exec(c.trim()) : null;
+    if (!m) continue;
+    const e = { v: m[1] as '1' | '0', t: m[2] ? Number(m[2]) : 0 };
+    if (!best || e.t > best.t || (e.t === best.t && e.v === '1')) best = e;
+  }
+  return best?.v ?? null;
+}
+
+/** Tests only: the answer ("1", "0") one of the two copies has not taken yet. */
+export const _unremembered = () => (unremembered ? (unremembered[0] as '1' | '0') : null);
 
 function grant() {
   changes++;
@@ -99,7 +120,7 @@ async function owns(): Promise<boolean | null> {
 let changes = 0;
 
 export async function refresh() {
-  if (unremembered) void remember(unremembered);
+  if (unremembered) void write(unremembered);
   const seen = ++changes;
   if (!(await connect())) {
     if (state.status === 'checking') set({ status: 'free' });
@@ -176,10 +197,10 @@ export async function startUnlock() {
   if (startedOnce) return;
   startedOnce = true;
   const seen = changes;
-  // The remembered answer only fills the gap before the first check; anything newer wins. Either copy saying "owned"
-  // is enough: StoreKit's own answer follows and corrects it.
+  // The remembered answer only fills the gap before the first check; anything newer wins. Of the two copies the one
+  // written last counts: StoreKit's own answer follows and corrects it.
   const [kept, file] = await Promise.all([readSecret(CACHE_KEY).catch(() => undefined), readText(CACHE_FILE).catch(() => null)]);
-  if ((kept === '1' || file === '1') && seen === changes) set({ status: 'owned' });
+  if (newestCopy(kept, file) === '1' && seen === changes) set({ status: 'owned' });
   await refresh();
   await loadPrice();
 }

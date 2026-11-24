@@ -14,6 +14,7 @@ import { useStore } from '@/lib/store';
 import { useUnlock } from '@/lib/unlock';
 import { notify } from '@/ui/ask';
 import { Button } from '@/ui/Button';
+import { readAgain } from '@/ui/SaveNote';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
 import { Est, est, usesQuote } from '@/lib/words';
@@ -99,7 +100,7 @@ export default function Home() {
             Plainbill could not read its saved data, so it is leaving that file untouched and not saving over it. Restore
             a backup in My business, or contact apricate00@gmail.com.
           </Text>
-          <Button label="Try again" kind="secondary" onPress={() => void store.retryLoad()} hint="Reads the saved data again" />
+          <Button label="Try again" kind="secondary" onPress={() => void readAgain()} hint="Reads the saved data again" />
         </View>
       )}
       {repaired > 0 && !loadFailed && (

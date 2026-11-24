@@ -6,6 +6,7 @@ import { AccessibilityInfo, Platform, StyleSheet, Text, View } from 'react-nativ
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
 
+import { confirm } from './ask';
 import { Button } from './Button';
 import { useColors } from './theme';
 
@@ -16,6 +17,22 @@ export const LOCKED =
 // Rule 41l: VoiceOver does not notice a warning that appears, so it is spoken once when it first shows. Screens stacked
 // under the current one have their own SaveNote, so the last warning spoken is kept here and not repeated.
 let spoken: string | null = null;
+
+/** Reads the saved file again. Anything changed while the warning showed was never saved; it is dropped only on a yes. */
+export async function readAgain(): Promise<void> {
+  if (
+    store.editedUnderWarning() &&
+    !(await confirm(
+      'Read the saved data again?',
+      'Changes made since this warning appeared were not saved. Reading the saved data again replaces them with what is on the phone.',
+      'Read again',
+      true,
+    ))
+  ) {
+    return;
+  }
+  await store.retryLoad();
+}
 
 export function SaveNote({ ok }: { ok: string }) {
   const c = useColors();
@@ -32,7 +49,7 @@ export function SaveNote({ ok }: { ok: string }) {
     <View style={[styles.warn, { backgroundColor: c.banner }]}>
       <Text style={[styles.body, { color: c.text }]}>{warning}</Text>
       {/* A file that could not be read is read again (it may have been a passing error); a failed write is retried. */}
-      <Button label="Try again" kind="secondary" onPress={() => void (loadFailed ? store.retryLoad() : store.retrySave())} />
+      <Button label="Try again" kind="secondary" onPress={() => void (loadFailed ? readAgain() : store.retrySave())} />
     </View>
   );
 }

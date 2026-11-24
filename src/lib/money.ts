@@ -199,7 +199,8 @@ export function totals(lines: { qtyMilli: number; unitCents: number }[], discoun
   const s = stepOf(currency);
   let subtotal = 0n;
   for (const l of lines) subtotal += lineTotal(l.qtyMilli, l.unitCents, currency);
-  const discount = mulDiv(subtotal, BigInt(discountRate), 100000n * s) * s;
+  // Never more than everything: a discount past 100% (from a damaged file) would turn an amount owed into a credit.
+  const discount = mulDiv(subtotal, BigInt(Math.min(Math.max(discountRate, 0), FULL_RATE)), 100000n * s) * s;
   const net = subtotal - discount;
   const tax = mulDiv(net, BigInt(taxRate), 100000n * s) * s;
   return { subtotal, discount, tax, total: net + tax };

@@ -41,11 +41,22 @@ export function refillDate(now: Date): Date {
   return new Date(now.getFullYear(), now.getMonth() + 1, 1);
 }
 
+/** "2026-11:INV-0004": a real month (01-12) and an invoice number that is not blank. Anything else would use up a
+ *  month's free sends without naming an invoice, so it is never read in. */
+export const isSentKey = (k: unknown): k is string => typeof k === 'string' && /^\d{4}-(0[1-9]|1[0-2]):(?=.*\S)/.test(k);
+
+/** What the Unlimited sheet says on top. "Used up" only while this month's free sends really are all used: a sheet
+ *  left open over the turn of the month stops saying it (it re-renders when the month changes). */
+export function paywallTitle(limit: boolean, unlimited: boolean, sent: Sent, now: Date): { title: string; usedUp: boolean } {
+  const usedUp = !unlimited && limit && left(sent, now) === 0;
+  return { usedUp, title: unlimited ? 'Unlimited is on' : usedUp ? 'This month’s free invoices are used' : 'Plainbill Unlimited' };
+}
+
 export function parseSent(raw: string | null): string[] {
   if (!raw) return [];
   try {
     const v = JSON.parse(raw);
-    return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string' && /^\d{4}-\d{2}:/.test(k)) : [];
+    return Array.isArray(v) ? v.filter(isSentKey) : [];
   } catch {
     return [];
   }

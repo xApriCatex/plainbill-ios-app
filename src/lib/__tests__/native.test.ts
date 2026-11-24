@@ -126,6 +126,7 @@ jest.mock('expo-iap', () => ({
 function freshUnlock(cached: string | null = null) {
   jest.resetModules();
   clear(mockSecrets);
+  delete mockFiles['unlimited.flag'];
   mockSecretReads = 'ok';
   mockSecretWrites = 'ok';
   if (cached !== null) mockSecrets.unlimited = cached;

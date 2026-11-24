@@ -3,8 +3,8 @@
 // says how many were touched. The untouched original is kept beside the data file first (see store.init).
 // The app always writes every field, so a field that is missing is damage too: it is filled with a safe value AND
 // counted, never filled quietly. A line that lost its price or quantity is marked for review instead of reading 0.
-import { MAX_CENTS, MAX_MILLI, MAX_RATE, rateFromBp } from './money';
-import { emptyBusiness, MAX_DAY, MAX_NO, MIN_DAY, type Business, type Client, type Data, type Doc, type Item } from './model';
+import { canBillIn, FULL_RATE, MAX_CENTS, MAX_MILLI, MAX_RATE, rateFromBp } from './money';
+import { emptyBusiness, MAX_DAY, MAX_NO, MIN_DAY, type Business, type Client, type Data, type Doc, type Item, type Review } from './model';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -45,10 +45,11 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
   const inDay = (n: number) => n >= MIN_DAY && n <= MAX_DAY;
   const inRate = (n: number) => n >= 0 && n <= MAX_RATE;
   // 1.0.1 saved two-decimal basis points (taxBp): read as the same rate, not counted as a repair.
-  const rate = (o: Obj, name: string): number =>
+  // [max]: the editor's own ceiling (a discount never passes 100%, so an amount owed never turns into a credit).
+  const rate = (o: Obj, name: string, max = MAX_RATE): number =>
     o[name + 'Rate'] === undefined && o[name + 'Bp'] !== undefined
-      ? whole(o, name + 'Bp', 0, n => rateFromBp(n) >= 0) * 10
-      : whole(o, name + 'Rate', 0, inRate);
+      ? whole(o, name + 'Bp', 0, n => rateFromBp(n) >= 0 && rateFromBp(n) <= max) * 10
+      : whole(o, name + 'Rate', 0, n => inRate(n) && n <= max);
   const inNo = (n: number) => n >= 0 && n <= MAX_NO;
   const code = (v: string) => /^[A-Z]{3}$/.test(v);
 
@@ -62,7 +63,8 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
     phone: text(bj, 'phone'),
     // Saved before the tax ID field existed: empty, and not counted as a repair.
     taxId: bj.taxId === undefined ? '' : text(bj, 'taxId'),
-    currency: code(bCurrency) ? bCurrency : (mark(), base.currency),
+    // New work starts in this currency, so it must be one the editor can bill in exactly (not KWD's three decimals).
+    currency: canBillIn(bCurrency) ? bCurrency : (mark(), base.currency),
     defaultTaxRate: rate(bj, 'defaultTax'),
     paymentNotes: text(bj, 'paymentNotes'),
     lastInvoiceNo: whole(bj, 'lastInvoiceNo', 0, inNo),
@@ -116,7 +118,7 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
       dueDay,
       status,
       taxRate: rate(d, 'tax'),
-      discountRate: rate(d, 'discount'),
+      discountRate: rate(d, 'discount', FULL_RATE),
       notes: text(d, 'notes'),
       fromEstimateId: wholeOrNull(d, 'fromEstimateId', n => n > 0),
       updatedAt: whole(d, 'updatedAt', 0, n => n >= 0),
@@ -149,7 +151,7 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
       qtyMilli: whole(i, 'qtyMilli', 1000, n => n >= 0 && n <= MAX_MILLI),
       unitCents: whole(i, 'unitCents', 0, n => Math.abs(n) <= MAX_CENTS),
       // A lost amount is never shown as a real 0: the line asks to be checked, and the invoice cannot go out until it is.
-      ...(priceOk && qtyOk && i.review !== true ? {} : { review: true as const }),
+      ...reviewOf(!priceOk, !qtyOk, i.review, mark),
     });
     done();
   }
@@ -164,6 +166,16 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
   }
   for (const r of [...clients, ...docs, ...items]) lastId = Math.max(lastId, r.id);
   return { data: { business, clients, docs, items, lastId }, fixed };
+}
+
+/** A lost price or quantity, or one still waiting to be checked, stays marked by which number it is. */
+function reviewOf(lostPrice: boolean, lostQty: boolean, was: unknown, mark: () => void): { review?: Review } {
+  // A mark that is there but unreadable is damage: both numbers are asked for again.
+  const odd = was !== undefined && was !== true && was !== 'price' && was !== 'qty';
+  if (odd) mark();
+  const p = lostPrice || odd || was === true || was === 'price';
+  const q = lostQty || odd || was === true || was === 'qty';
+  return p && q ? { review: true } : p ? { review: 'price' } : q ? { review: 'qty' } : {};
 }
 
 export const DAMAGED_COPY = 'plainbill.damaged.json';

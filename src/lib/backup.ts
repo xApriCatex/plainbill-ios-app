@@ -1,6 +1,6 @@
 // The whole business in one file the person keeps. Same format as Android Plainbill, so a backup made on either
 // phone restores on the other. Backups and the spreadsheet are always free.
-import { bpFromRate, MAX_CENTS, MAX_MILLI, MAX_RATE, plainCents, rateFromBp, totals } from './money';
+import { bpFromRate, canBillIn, FULL_RATE, MAX_CENTS, MAX_MILLI, MAX_RATE, plainCents, rateFromBp, totals } from './money';
 import {
   isoDay,
   linesByDoc,
@@ -13,6 +13,7 @@ import {
   type Data,
   type Doc,
   type Item,
+  type Review,
 } from './model';
 import { repairData } from './repair';
 import { parseSent } from './sends';
@@ -79,11 +80,14 @@ export function exportBackup(data: Data, logo: string | null, now = Date.now(), 
       description: i.description,
       qtyMilli: i.qtyMilli,
       unitCents: i.unitCents,
+      // A line still waiting to be checked stays blocked after a restore (Android ignores the field).
+      ...(i.review ? { review: i.review } : {}),
     })),
   });
 }
 
-export type Contents = { data: Data; logo: string | null; summary: string; sent: string[] };
+/** [note]: what the restore will change on the way in, said before and after it (null for nothing). */
+export type Contents = { data: Data; logo: string | null; summary: string; sent: string[]; note: string | null };
 
 class Damaged extends Error {}
 
@@ -119,6 +123,11 @@ function arr(o: Obj, k: string): Obj[] {
   const v = o[k];
   if (!Array.isArray(v) || !v.every(isObj)) damaged('a list is missing');
   return v as Obj[];
+}
+
+function reviewOf(v: unknown): Review {
+  if (v === true || v === 'price' || v === 'qty') return v;
+  damaged('a line check mark is unreadable');
 }
 
 const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -232,7 +241,8 @@ export function looksLikePicture(b64: string): boolean {
 
 /** Reads a backup completely, so a damaged or foreign file is refused before anything on the phone is touched.
  *  Throws an Error whose message can be shown as it is. */
-export function readBackup(text: string): Contents {
+/** [currency]: the phone's own, used for new work when the backup's default is one Plainbill cannot bill in. */
+export function readBackup(text: string, currency = 'USD'): Contents {
   if (!text.trim()) throw new Error(EMPTY);
   let o: unknown;
   try {
@@ -246,14 +256,14 @@ export function readBackup(text: string): Contents {
   if (typeof o.version !== 'number' || o.version < 1) throw new Error(NOT_BACKUP);
   if (o.version > VERSION) throw new Error(NEWER);
   try {
-    return parse(o);
+    return parse(o, currency);
   } catch (e) {
     if (e instanceof Damaged) throw new Error(e.message);
     throw new Error('This backup file is damaged.');
   }
 }
 
-function parse(o: Obj): Contents {
+function parse(o: Obj, phoneCurrency: string): Contents {
   if (!isObj(o.business)) damaged('the business details are missing');
   const bj = o.business;
   const logo = bj.logo === null || bj.logo === undefined ? null : str(bj, 'logo');
@@ -311,6 +321,7 @@ function parse(o: Obj): Contents {
     description: str(i, 'description'),
     qtyMilli: int(i, 'qtyMilli'),
     unitCents: int(i, 'unitCents'),
+    ...(i.review === undefined ? {} : { review: reviewOf(i.review) }),
   }));
 
   const docIds = new Set(docs.map(d => d.id));
@@ -320,13 +331,15 @@ function parse(o: Obj): Contents {
   }
   const inDays = (n: number) => n >= MIN_DAY && n <= MAX_DAY;
   const inRate = (n: number) => n >= 0 && n <= MAX_RATE;
+  // The editor never takes more than 100% off: more would turn an amount owed into a credit.
+  const inDiscount = (n: number) => n >= 0 && n <= FULL_RATE;
   const ok =
     docIds.size === docs.length &&
     clientIds.size === clients.length &&
     new Set(items.map(i => i.id)).size === items.length &&
     [...docs, ...clients, ...items].every(r => r.id > 0) &&
     // rule 41k: the same date rule as the editor, which never lets a due date fall before the issue date
-    docs.every(d => inDays(d.issueDay) && (d.dueDay == null || (inDays(d.dueDay) && d.dueDay >= d.issueDay)) && inRate(d.taxRate) && inRate(d.discountRate)) &&
+    docs.every(d => inDays(d.issueDay) && (d.dueDay == null || (inDays(d.dueDay) && d.dueDay >= d.issueDay)) && inRate(d.taxRate) && inDiscount(d.discountRate)) &&
     items.every(i => i.qtyMilli >= 0 && i.qtyMilli <= MAX_MILLI && Math.abs(i.unitCents) <= MAX_CENTS) &&
     inRate(business.defaultTaxRate) &&
     business.lastInvoiceNo >= 0 &&
@@ -337,6 +350,14 @@ function parse(o: Obj): Contents {
   // Rule 41y: the same limits as the phone's own file loader. Anything it would repair or leave out on the next
   // launch (a currency that is not a three-letter code, a blank document number, a negative time) is refused here,
   // before anything is replaced, instead of being restored and then quietly changed or lost.
+  // A default currency Plainbill cannot bill in exactly (KWD has three decimals) or does not know is not damage, since
+  // old documents may keep theirs, but new work must not start in it: the phone's own currency takes its place, and
+  // the person is told before and after the restore.
+  let note: string | null = null;
+  if (!canBillIn(business.currency)) {
+    note = `The backup's default currency ${business.currency} is one Plainbill cannot bill in exactly, so new documents will use ${phoneCurrency}. Change it in My business.`;
+    business.currency = phoneCurrency;
+  }
   if (repairData({ business, clients, docs, items }, business.currency, MIN_DAY)?.fixed !== 0) damaged('some values are out of range');
 
   const inv = docs.filter(d => d.kind === 'INV').length;
@@ -345,7 +366,7 @@ function parse(o: Obj): Contents {
   if (o.sent !== undefined && !Array.isArray(o.sent)) damaged('the counted invoices are unreadable');
   const sent = Array.isArray(o.sent) ? parseSent(JSON.stringify(o.sent)) : [];
   if (Array.isArray(o.sent) && sent.length !== o.sent.length) damaged('the counted invoices are unreadable');
-  return { data: { business, clients, docs, items }, logo, summary, sent };
+  return { data: { business, clients, docs, items }, logo, summary, sent, note };
 }
 
 /** Replaces everything with the backup. Numbers this phone already handed out are never issued again. */

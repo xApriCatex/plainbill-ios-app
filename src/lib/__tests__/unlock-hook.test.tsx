@@ -6,6 +6,8 @@ import { act, renderHook } from '@testing-library/react-native';
 import * as u from '../unlock.native';
 
 jest.mock('../storage', () => ({
+  readText: async () => null,
+  writeText: async () => undefined,
   readSecret: async () => null,
   writeSecret: async () => true,
 }));

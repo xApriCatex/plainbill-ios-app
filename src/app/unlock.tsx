@@ -8,7 +8,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { showDay, dayOf } from '@/lib/model';
-import { FREE_PER_MONTH, refillDate } from '@/lib/sends';
+import { FREE_PER_MONTH, paywallTitle, refillDate } from '@/lib/sends';
 import { useStore } from '@/lib/store';
 import { Est } from '@/lib/words';
 import { buy, clearError, loadPrice, PRIVACY, restore, type RestoreResult, useUnlock } from '@/lib/unlock';
@@ -24,6 +24,8 @@ export default function Unlock() {
   const [restored, setRestored] = useState<RestoreResult | null>(null);
   const limit = useLocalSearchParams<{ limit?: string }>().limit === '1';
   useStore(s => s.month); // re-render when the month turns
+  const sent = useStore(s => s.sent);
+  const { title, usedUp } = paywallTitle(limit, unlimited, sent, new Date());
 
   useEffect(() => {
     void loadPrice();
@@ -55,9 +57,9 @@ export default function Unlock() {
       </Pressable>
       <ScrollView contentContainerStyle={[styles.wrap, { paddingBottom: insets.bottom + 24 }]}>
         <Text style={[styles.title, { color: c.text }]} accessibilityRole="header">
-          {unlimited ? 'Unlimited is on' : limit ? 'This month’s free invoices are used' : 'Plainbill Unlimited'}
+          {title}
         </Text>
-        {!unlimited && limit && (
+        {usedUp && (
           <Text style={[styles.lead, { color: c.text }]}>
             You have sent {FREE_PER_MONTH} invoices this month. Free sends start again on {refill}.
           </Text>

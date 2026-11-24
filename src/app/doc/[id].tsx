@@ -349,6 +349,8 @@ function LineRow({
   const one = useBigText() ? undefined : 1;
   const c = useColors();
   const offers = useMemo(() => (focused ? suggestions(getState().data, typed, item.id, 4, currency) : []), [focused, typed, item.id, currency]);
+  // A picked suggestion replaces whatever is in the price box, even when its price is the one already stored.
+  const [picks, setPicks] = useState(0);
   return (
     <View style={[styles.card, styles.line, { backgroundColor: c.card, borderColor: c.line }]}>
       <View style={styles.lineTop}>
@@ -374,7 +376,10 @@ function LineRow({
               key={o.description}
               accessibilityRole="button"
               accessibilityLabel={`Use ${o.description}, ${format(o.unitCents, currency)}`}
-              onPress={() => onPick(o.description, o.unitCents)}
+              onPress={() => {
+                setPicks(n => n + 1);
+                onPick(o.description, o.unitCents);
+              }}
               style={({ pressed }) => [styles.offer, { backgroundColor: pressed ? c.photoBg : 'transparent' }]}>
               <Text style={[styles.body, { color: c.text, flex: 1 }]} numberOfLines={one}>
                 {o.description}
@@ -404,6 +409,7 @@ function LineRow({
           parse={readMoney}
           bad="Not an amount"
           always={item.review === true || item.review === 'price'}
+          reset={picks}
           onBad={b => markBad(`p${item.id}`, b)}
           onValue={n => onChange({ unitCents: n })}
         />

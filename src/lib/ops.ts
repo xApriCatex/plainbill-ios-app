@@ -16,6 +16,7 @@ import {
   type Kind,
   type Status,
 } from './model';
+import { canBillIn } from './money';
 
 /** 42s: a due date [days] after [issue], kept inside the dates the file loader reads back (never past 31 Dec 2200). */
 export const dueFrom = (issue: number, days: number) => Math.min(MAX_DAY, issue + days);
@@ -34,13 +35,16 @@ function topId(data: Data): number {
   return top;
 }
 
+/** A new document keeps its source's money only if Plainbill can bill in it (an old file may hold one it cannot). */
+const billable = (code: string, data: Data) => (canBillIn(code) ? code : data.business.currency);
+
 const lastIssued = (data: Data, kind: Kind) => (kind === 'EST' ? data.business.lastEstimateNo : data.business.lastInvoiceNo);
 
 /** False once every number Plainbill can keep for [kind] has been handed out (a new one would repeat one). */
 export const numbersLeft = (data: Data, kind: Kind) => nextNumber(kind, data.docs, lastIssued(data, kind)) != null;
 
 export const NUMBERS_FULL =
-  'Plainbill has used every document number it can keep (up to 999999999), so a new one would repeat an old number. Restore a backup with lower numbers, or contact apricate00@gmail.com.';
+  'Plainbill has used every document number it can keep (up to 999999999), so a new one would repeat an old number. Your documents are all still here. Contact apricate00@gmail.com for help.';
 
 /** Hands out the next number for [kind] and moves the business counter on; null when there is none left. */
 function claim(data: Data, kind: Kind): { number: string; data: Data } | null {
@@ -104,6 +108,7 @@ export function convertToInvoice(data: Data, estimateId: number, today: number, 
     notes,
     fromEstimateId: est.id,
     updatedAt: now,
+    currency: billable(est.currency, c.data),
   };
   // Leaving draft keeps a copy of the client, exactly as setStatus does, so later edits to the client do not rewrite it.
   const kept = est.status === 'DRAFT' && est.clientId != null ? snap(data.clients.find(x => x.id === est.clientId)) : {};
@@ -127,6 +132,7 @@ export function duplicate(data: Data, docId: number, today: number, now = Date.n
     status: 'DRAFT',
     fromEstimateId: null,
     updatedAt: now,
+    currency: billable(src.currency, c.data),
   };
   const copied = copyItems(data.items, src.id, id, id + 1);
   return { id, data: { ...c.data, docs: [...data.docs, copy], items: [...data.items, ...copied], lastId: id + copied.length } };
@@ -260,7 +266,8 @@ export function suggestions(data: Data, typed: string, exceptItem?: number, limi
   // A price is only offered in the money it was charged in: $100 is never put on a euro invoice as 100.
   const sameMoney = new Set(data.docs.filter(d => currency == null || d.currency === currency).map(d => d.id));
   const rows = data.items
-    .filter(i => i.id !== exceptItem && i.description.trim() && sameMoney.has(i.docId))
+    // A line whose price was lost (waiting to be checked) holds no real price to offer.
+    .filter(i => i.id !== exceptItem && i.description.trim() && sameMoney.has(i.docId) && i.review !== true && i.review !== 'price')
     .sort((a, b) => (updated.get(b.docId) ?? 0) - (updated.get(a.docId) ?? 0) || b.id - a.id);
   const seen = new Set<string>();
   const starts: Suggestion[] = [];

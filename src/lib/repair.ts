@@ -50,6 +50,14 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
     o[name + 'Rate'] === undefined && o[name + 'Bp'] !== undefined
       ? whole(o, name + 'Bp', 0, n => rateFromBp(n) >= 0 && rateFromBp(n) <= max) * 10
       : whole(o, name + 'Rate', 0, n => inRate(n) && n <= max);
+  // A discount past 100% was always billed as 100% (the totals cap it): kept at that, never dropped to none, which
+  // would send the client a full-price invoice.
+  const discount = (o: Obj): number => {
+    const v = rate(o, 'discount');
+    if (v <= FULL_RATE) return v;
+    mark();
+    return FULL_RATE;
+  };
   const inNo = (n: number) => n >= 0 && n <= MAX_NO;
   const code = (v: string) => /^[A-Z]{3}$/.test(v);
 
@@ -118,7 +126,7 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
       dueDay,
       status,
       taxRate: rate(d, 'tax'),
-      discountRate: rate(d, 'discount', FULL_RATE),
+      discountRate: discount(d),
       notes: text(d, 'notes'),
       fromEstimateId: wholeOrNull(d, 'fromEstimateId', n => n > 0),
       updatedAt: whole(d, 'updatedAt', 0, n => n >= 0),

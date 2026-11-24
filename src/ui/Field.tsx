@@ -86,6 +86,8 @@ export function NumberField({
   onBad?: (bad: boolean) => void;
   bad?: string;
   always?: boolean;
+  /** Goes up when the value is set from elsewhere even if it is the same number (a suggestion picked). */
+  reset?: number;
 }) {
   const [text, setText] = useState(() => (value ? show(value) : ''));
   const [wrong, setWrong] = useState(false);
@@ -101,15 +103,18 @@ export function NumberField({
   // A change from elsewhere (an autocomplete pick, a restore) replaces the text unless it already reads as it, even
   // mid-typing. The field then shows the stored number, which always reads, so an earlier "Not an amount" and the
   // screen's send block go with it (H9).
+  const seenReset = useRef(reset);
   useEffect(() => {
-    if (typing.current && value === mine.current) return;
+    const forced = seenReset.current !== reset;
+    seenReset.current = reset;
+    if (!forced && typing.current && value === mine.current) return;
     const f = fns.current;
     setText(t => (f.parse(t) === value || (!t.trim() && !value) ? t : value ? f.show(value) : ''));
     setWrong(w => {
       if (w) f.onBad?.(false);
       return false;
     });
-  }, [value]);
+  }, [value, reset]);
 
   // A field that goes away (a removed line) no longer holds anything wrong.
   useEffect(() => () => fns.current.onBad?.(false), []);
@@ -136,7 +141,9 @@ export function NumberField({
         const isBad = n == null;
         setWrong(isBad);
         onBad?.(isBad);
-        if (n != null && (n !== value || always)) {
+        // [always]: a number typed into a marked box settles it, even the one already stored. An emptied box does not:
+        // a blank is no one's price.
+        if (n != null && (n !== value || (always && t.trim()))) {
           mine.current = n;
           onValue(n);
         }

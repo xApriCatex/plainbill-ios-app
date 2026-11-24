@@ -10,7 +10,15 @@ async function readOne(name: string): Promise<string | null> {
   for (let i = 0; i < 3; i++) {
     try {
       const f = new File(Paths.document, name);
-      return f.exists ? await f.text() : null;
+      if (f.exists) return await f.text();
+      // "exists" is also false for a file iOS will not let the app read (expo-file-system checks permission first).
+      // Reading it tells the two apart: a missing file is null, a refused read is an error, never "not there".
+      try {
+        return await f.text();
+      } catch (e) {
+        if (/permission/i.test(e instanceof Error ? e.message : String(e))) throw e;
+        return null;
+      }
     } catch (e) {
       failure = e;
       await pause(150 * (i + 1));

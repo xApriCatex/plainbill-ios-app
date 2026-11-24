@@ -67,6 +67,9 @@ export function plainDecimal(text: string, mark = decimalMark()): string | null 
     .replace(/^([-+])\s+/, '$1')
     .replace(/[\s  ']/g, "'");
   if (!t) return null;
+  // Nothing but digits, the two marks and a grouping space or apostrophe: "1-234.50", "1/234" and "1e003" are slips,
+  // never read as a thousands mark or an exponent.
+  if (!/^[-+]?[\d.,']+$/.test(t)) return null;
   const dots = count(t, '.');
   const commas = count(t, ',');
   // Which mark is the decimal one (null for a whole number); the whole part is then checked for proper grouping.

@@ -81,7 +81,8 @@ export function exportBackup(data: Data, logo: string | null, now = Date.now(), 
       qtyMilli: i.qtyMilli,
       unitCents: i.unitCents,
       // A line still waiting to be checked stays blocked after a restore (Android ignores the field).
-      ...(i.review ? { review: i.review } : {}),
+      // "review" stays true for readers that know only that (older iPhone versions, Android); the part is extra.
+      ...(i.review ? { review: true, ...(i.review === true ? {} : { reviewPart: i.review }) } : {}),
     })),
   });
 }
@@ -321,7 +322,7 @@ function parse(o: Obj, phoneCurrency: string): Contents {
     description: str(i, 'description'),
     qtyMilli: int(i, 'qtyMilli'),
     unitCents: int(i, 'unitCents'),
-    ...(i.review === undefined ? {} : { review: reviewOf(i.review) }),
+    ...(i.review === undefined ? {} : { review: i.reviewPart === undefined ? reviewOf(i.review) : (reviewOf(i.review), reviewOf(i.reviewPart)) }),
   }));
 
   const docIds = new Set(docs.map(d => d.id));

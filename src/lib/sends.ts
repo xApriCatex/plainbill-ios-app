@@ -43,13 +43,21 @@ export function refillDate(now: Date): Date {
 
 /** "2026-11:INV-0004": a real month (01-12) and an invoice number that is not blank. Anything else would use up a
  *  month's free sends without naming an invoice, so it is never read in. */
-export const isSentKey = (k: unknown): k is string => typeof k === 'string' && /^\d{4}-(0[1-9]|1[0-2]):(?=.*\S)/.test(k);
+export const isSentKey = (k: unknown): k is string => typeof k === 'string' && /^\d{4}-(0[1-9]|1[0-2]):(?=[\s\S]*\S)/.test(k);
 
 /** What the Unlimited sheet says on top. "Used up" only while this month's free sends really are all used: a sheet
  *  left open over the turn of the month stops saying it (it re-renders when the month changes). */
 export function paywallTitle(limit: boolean, unlimited: boolean, sent: Sent, now: Date): { title: string; usedUp: boolean } {
   const usedUp = !unlimited && limit && left(sent, now) === 0;
   return { usedUp, title: unlimited ? 'Unlimited is on' : usedUp ? 'This month’s free invoices are used' : 'Plainbill Unlimited' };
+}
+
+/** One list from several: each invoice is counted once, in the earliest month it was counted (a resend is free in any
+ *  month, so two phones' histories never charge one invoice twice). */
+export function merge(...lists: readonly (readonly string[])[]): string[] {
+  const first = new Map<string, string>();
+  for (const k of lists.flat().slice().sort()) if (!first.has(k.slice(8))) first.set(k.slice(8), k);
+  return [...first.values()];
 }
 
 /** The readable keys of a list (anything else gives none). */

@@ -8,10 +8,15 @@ import { cacheText, logoBase64, logoDataUri } from './files';
 import { isoDay } from './model';
 import { fileName, pdfHtml, shareTitle } from './pdf';
 import { pdfFile, shareFile } from './share';
-import { canSend, countSend, flush, getState, reloadSentIfNeeded, setStatus } from './store';
+import { canSend, countSend, flush, getState, reloadSentIfNeeded, sentKnown, setStatus } from './store';
 import { isUnlimited } from './unlock';
 
-export type Outcome = { result: 'sent' | 'closed' | 'limit' | 'failed'; message?: string };
+/** [unsaved]: the file left the phone, but what that changed (the invoice marked sent) could not be saved yet. */
+export type Outcome = { result: 'sent' | 'closed' | 'limit' | 'failed'; message?: string; unsaved?: boolean };
+
+/** Said when the PDF went but the phone refused to save the invoice as sent. */
+export const SENT_UNSAVED =
+  'The PDF was shared, but the phone could not save this invoice as sent, so it still shows as a draft. Free up some space; Plainbill saves it as soon as it can.';
 
 function locale(): string | undefined {
   try {
@@ -67,6 +72,9 @@ async function sendOne(docId: number): Promise<Outcome> {
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save this invoice, so it was not sent. Free up some space and try again.' };
     const html = pdfHtml(data, docId, await logoDataUri(data.business.logo), locale());
     const uri = await pdfFile(html, fileName(doc, data.business.name));
+    // Access is asked again at the last moment before the sheet (a refund while the PDF was being made counts), against
+    // the same month as the first check.
+    if (doc.kind === 'INV' && !canSend(doc.number, isUnlimited(), checkedAt)) return { result: 'limit' };
     const shared = await share(uri, fileName(doc, data.business.name), shareTitle(doc, data.business.name));
     if (!shared) return { result: 'closed' };
     sentThisSession.add(docId);
@@ -75,7 +83,8 @@ async function sendOne(docId: number): Promise<Outcome> {
     if (same()?.status === 'DRAFT') setStatus(docId, 'SENT');
     // The free send is counted only once the send it pays for is on the phone; a failed save charges nothing
     // (APP-CHECKLIST rule 41d).
-    if ((await flush()) && doc.kind === 'INV' && !isUnlimited()) countSend(doc.number, checkedAt);
+    if (!(await flush())) return { result: 'sent', unsaved: true, message: SENT_UNSAVED };
+    if (doc.kind === 'INV' && !isUnlimited()) countSend(doc.number, checkedAt);
     return { result: 'sent' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The PDF could not be made.') };
@@ -85,9 +94,18 @@ async function sendOne(docId: number): Promise<Outcome> {
 export async function sendBackup(): Promise<Outcome> {
   try {
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save your latest changes, so no backup was made. Free up some space and try again.' };
+    // A backup is only shared when it is whole: the counted free sends were read, and the logo file is there.
+    await reloadSentIfNeeded();
+    if (!sentKnown()) {
+      return { result: 'failed', message: 'The phone would not let Plainbill read its count of free invoices, so no backup was made. Unlock the phone and try again.' };
+    }
     const data = getState().data;
+    const logo = await logoBase64(data.business.logo);
+    if (data.business.logo && logo === null) {
+      return { result: 'failed', message: 'Your logo file is missing from the phone, so the backup could not hold it. Choose your logo again (or remove it) in My business, then back up.' };
+    }
     const name = `Plainbill backup ${isoDay(getState().today)}.json`;
-    const uri = await cacheText(name, exportBackup(data, await logoBase64(data.business.logo), Date.now(), getState().sent));
+    const uri = await cacheText(name, exportBackup(data, logo, Date.now(), getState().sent));
     return { result: (await share(uri, name, 'Plainbill backup')) ? 'sent' : 'closed' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The backup file could not be made.') };

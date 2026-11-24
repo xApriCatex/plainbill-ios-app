@@ -66,7 +66,8 @@ function Box({
 
 /**
  * [value] is the stored number; [show] turns it into what the field shows; [parse] reads typing back (null = not a
- * number). [onBad] tells the screen while the field holds something unreadable.
+ * number). [onBad] tells the screen while the field holds something unreadable. [always]: hand on every readable
+ * value, even one equal to [value] (typing a number again confirms it, as on a line a damaged file left to check).
  */
 export function NumberField({
   value,
@@ -75,6 +76,7 @@ export function NumberField({
   onValue,
   onBad,
   bad = 'Not a number',
+  always = false,
   ...p
 }: Base & {
   value: number;
@@ -83,21 +85,30 @@ export function NumberField({
   onValue: (n: number) => void;
   onBad?: (bad: boolean) => void;
   bad?: string;
+  always?: boolean;
 }) {
   const [text, setText] = useState(() => (value ? show(value) : ''));
   const [wrong, setWrong] = useState(false);
   const typing = useRef(false);
+  // The last number this field handed on itself: a change to anything else came from elsewhere.
+  const mine = useRef<number | null>(null);
 
   const fns = useRef({ show, parse, onBad });
   useEffect(() => {
     fns.current = { show, parse, onBad };
   });
 
-  // A change from elsewhere (an autocomplete pick, a restore) replaces the text unless it already reads as it.
+  // A change from elsewhere (an autocomplete pick, a restore) replaces the text unless it already reads as it, even
+  // mid-typing. The field then shows the stored number, which always reads, so an earlier "Not an amount" and the
+  // screen's send block go with it (H9).
   useEffect(() => {
-    if (typing.current) return;
+    if (typing.current && value === mine.current) return;
     const f = fns.current;
     setText(t => (f.parse(t) === value || (!t.trim() && !value) ? t : value ? f.show(value) : ''));
+    setWrong(w => {
+      if (w) f.onBad?.(false);
+      return false;
+    });
   }, [value]);
 
   // A field that goes away (a removed line) no longer holds anything wrong.
@@ -125,7 +136,10 @@ export function NumberField({
         const isBad = n == null;
         setWrong(isBad);
         onBad?.(isBad);
-        if (n != null && n !== value) onValue(n);
+        if (n != null && (n !== value || always)) {
+          mine.current = n;
+          onValue(n);
+        }
       }}
     />
   );

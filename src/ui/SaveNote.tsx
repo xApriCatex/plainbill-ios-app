@@ -31,7 +31,8 @@ export function SaveNote({ ok }: { ok: string }) {
   return (
     <View style={[styles.warn, { backgroundColor: c.banner }]}>
       <Text style={[styles.body, { color: c.text }]}>{warning}</Text>
-      {!loadFailed && <Button label="Try again" kind="secondary" onPress={() => void store.retrySave()} />}
+      {/* A file that could not be read is read again (it may have been a passing error); a failed write is retried. */}
+      <Button label="Try again" kind="secondary" onPress={() => void (loadFailed ? store.retryLoad() : store.retrySave())} />
     </View>
   );
 }

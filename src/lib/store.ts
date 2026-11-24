@@ -95,7 +95,9 @@ function saveNow(): Promise<void> {
     while (pending) {
       pending = false;
       try {
-        await writeText(DATA_FILE, JSON.stringify({ v: 1, ...state.data }));
+        // The counted free sends ride along in the book's own file as a second copy of the keychain list, so a
+        // keychain that refuses a write never loses them at the next start (counts only ever grow: both are merged).
+        await writeText(DATA_FILE, JSON.stringify({ v: 1, ...state.data, sent: state.sent }));
         if (state.saveFailed && !pending) set({ saveFailed: false });
       } catch {
         if (!state.saveFailed) set({ saveFailed: true });
@@ -137,35 +139,60 @@ function commit(data: Data) {
 
 // ---- start-up ----
 let started = false;
-export async function init() {
-  if (started) return;
-  started = true;
+
+/** Reads the book from the phone. A file that cannot be read locks saving (never "treat as empty"); the person can
+ *  try again from the warning (retryLoad). A restore that lands meanwhile wins: its book is not replaced. */
+async function loadBook() {
+  const era = state.era;
   let raw: string | null = null;
   try {
     raw = await readText(DATA_FILE);
   } catch {
-    set({ loadFailed: true });
+    if (era === state.era) set({ loadFailed: true });
+    return;
   }
+  if (era !== state.era) return;
   // An empty file is not a fresh start: it fails to parse and locks saving like any damaged file.
-  if (raw !== null) {
-    try {
-      // Read record by record: one damaged record is repaired or left out, never the reason the rest is hidden.
-      const r = repairData(JSON.parse(raw), localCurrency(), dayOf(new Date()));
-      if (!r) throw new Error('shape');
-      if (r.fixed > 0) {
-        // The file as it was is copied aside before anything can be saved over it; if even that fails, nothing is.
-        let kept = true;
-        try {
-          await writeText(DAMAGED_COPY, raw);
-        } catch {
-          kept = false;
-        }
-        set({ data: r.data, repaired: r.fixed, loadFailed: !kept });
-      } else set({ data: r.data });
-    } catch {
-      set({ loadFailed: true });
-    }
+  if (raw === null) {
+    if (state.loadFailed) set({ loadFailed: false });
+    return;
   }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    // Read record by record: one damaged record is repaired or left out, never the reason the rest is hidden.
+    const r = repairData(parsed, localCurrency(), dayOf(new Date()));
+    if (!r) throw new Error('shape');
+    const fileSent = sends.sentList((parsed as { sent?: unknown }).sent);
+    const sent = [...new Set([...state.sent, ...fileSent])];
+    if (r.fixed > 0) {
+      // The file as it was is copied aside before anything can be saved over it; if even that fails, nothing is.
+      let kept = true;
+      try {
+        await writeText(DAMAGED_COPY, raw);
+      } catch {
+        kept = false;
+      }
+      if (era === state.era) set({ data: r.data, sent, repaired: r.fixed, loadFailed: !kept });
+    } else if (era === state.era) set({ data: r.data, sent, loadFailed: false });
+  } catch {
+    if (era === state.era) set({ loadFailed: true });
+  }
+}
+
+let loading: Promise<void> | null = null;
+/** "Try again" on the could-not-read warning: reads the file again. True once the book is open and saving is back. */
+export async function retryLoad(): Promise<boolean> {
+  if (!state.loadFailed) return true;
+  if (!loading) loading = loadBook().finally(() => (loading = null));
+  await loading;
+  if (!state.loadFailed && sentUnread) await readSent();
+  return !state.loadFailed;
+}
+
+export async function init() {
+  if (started) return;
+  started = true;
+  await loadBook();
   await readSent();
   try {
     clearOldShares(); // shared PDFs, backups and spreadsheets more than a day old (rule 42p)
@@ -208,7 +235,13 @@ function tick() {
 }
 
 // ---- documents ----
-export function createDoc(kind: Kind): number {
+export const NUMBERS_FULL = ops.NUMBERS_FULL;
+/** False once no unused number is left for [kind]: then nothing is created (two documents never share a number). */
+export const numbersLeft = (kind: Kind) => ops.numbersLeft(state.data, kind);
+
+/** The new document's id, or null when no number is left (say NUMBERS_FULL). */
+export function createDoc(kind: Kind): number | null {
+  if (!ops.numbersLeft(state.data, kind)) return null;
   const r = ops.newDoc(state.data, kind, dayOf(new Date()));
   commit(r.data);
   return r.id;
@@ -282,12 +315,18 @@ export function canSend(number: string, unlocked: boolean, now = new Date()): bo
   return sends.canSend(state.sent, unlocked, now, number);
 }
 
-/** Counts one free send. Called only after the share sheet says the PDF went somewhere. */
+/** Counts one free send. Called only after the share sheet says the PDF went somewhere. Kept in both copies: the
+ *  keychain and the book's own file (saved at once). */
 export function countSend(number: string, now = new Date()) {
   const sent = sends.countSend(state.sent, now, number);
+  if (sent.length === state.sent.length) return;
   set({ sent });
   void writeSent();
+  void saveNow();
 }
+
+/** False while the keychain's list of counted sends could not be read: a backup made now could leave some out. */
+export const sentKnown = () => !sentUnread;
 
 // The whole list is written each time, so a write the keychain refused is repaired by the next one.
 let sentUnsaved = false;
@@ -300,8 +339,13 @@ async function writeSent() {
 async function readSent() {
   const raw = await readSecret(SENT_KEY);
   sentUnread = raw === undefined;
-  // Sends counted while the keychain was unreadable are kept alongside what it holds.
-  if (!sentUnread) set({ sent: [...new Set([...sends.parseSent(raw ?? null), ...state.sent])] });
+  if (sentUnread) return;
+  // Sends counted while the keychain was unreadable, and the copy in the book's own file, are kept alongside what it
+  // holds; when the keychain lacks any of them it is written again.
+  const held = sends.parseSent(raw ?? null);
+  const sent = [...new Set([...held, ...state.sent])];
+  set({ sent });
+  if (sent.length !== held.length) await writeSent();
 }
 
 /** Before a send: a keychain that could not be read at start is asked again, and an unsaved count is written again. */
@@ -312,7 +356,7 @@ export async function reloadSentIfNeeded() {
 
 // ---- restore ----
 export function readBackupText(text: string): Contents {
-  return readBackup(text);
+  return readBackup(text, localCurrency());
 }
 
 /** The picture type of a logo from a backup, read from its first bytes (backups from other phones may hold any). */
@@ -325,7 +369,9 @@ export function pictureType(base64: string): string {
   return 'png';
 }
 
-/** Replaces everything on the phone with the backup in one step. Throws (and changes nothing) when it cannot. */
+/** Replaces everything on the phone with the backup in one step. Throws (and changes nothing) when it cannot. The
+ *  backup's counted sends are part of that one save (the book's file holds a copy), so a restore that reports success
+ *  never leaves them only in memory. */
 export async function restore(c: Contents): Promise<void> {
   const old = state.data.business.logo;
   const ext = c.logo ? pictureType(c.logo) : 'png';
@@ -335,29 +381,28 @@ export async function restore(c: Contents): Promise<void> {
   const wasSaveFailed = state.saveFailed;
   const wasRepaired = state.repaired;
   const wasEra = state.era;
-  set({ data: restored(state.data, c, logo), loadFailed: false, repaired: 0, era: state.era + 1 });
+  const wasSent = state.sent;
+  // Counts only ever grow: the backup's counted invoices are added to this phone's, never put in their place.
+  const sent = [...new Set([...state.sent, ...c.sent])];
+  set({ data: restored(state.data, c, logo), sent, loadFailed: false, repaired: 0, era: state.era + 1 });
   if (!(await flush())) {
     // Could not write it: put things back as they were, and leave the old file alone.
     // The book did not change, so its era goes back too (rule 43r): a send waiting on the share sheet still marks its
     // own invoice sent.
-    set({ data: before, loadFailed: wasFailed, saveFailed: wasSaveFailed, repaired: wasRepaired, era: wasEra });
+    set({ data: before, sent: wasSent, loadFailed: wasFailed, saveFailed: wasSaveFailed, repaired: wasRepaired, era: wasEra });
     if (logo) deleteLogo(logo);
     // What was there before is written again, so the save banner shows only if the phone still holds unsaved work.
     if (!wasFailed) void saveNow();
     throw new Error('The phone could not save the restored data. Free up some space and try again.');
   }
   if (old && old !== logo) deleteLogo(old);
-  // Counts only ever grow: the backup's counted invoices are added to this phone's, never put in their place.
-  const merged = [...new Set([...state.sent, ...c.sent])];
-  if (merged.length !== state.sent.length) {
-    set({ sent: merged });
-    void writeSent();
-  }
+  if (sent.length !== wasSent.length) await writeSent();
 }
 
 /** Tests only. */
 export function _reset(data?: Data) {
   started = false;
+  loading = null;
   if (timer) clearTimeout(timer);
   timer = null;
   state = { ...state, data: data ?? empty(), sent: [], loadFailed: false, saveFailed: false, repaired: 0, ready: false, era: 0 };

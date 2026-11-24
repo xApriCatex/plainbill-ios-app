@@ -9,7 +9,7 @@ import * as ops from '@/lib/ops';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
 
-import { choose, confirm } from './ask';
+import { choose, confirm, notify } from './ask';
 import { Icon } from './Icon';
 import { haptic, useColors } from './theme';
 
@@ -58,11 +58,14 @@ export function DocMenu({ id }: { id: number }) {
     } else if (pick === 'Turn into invoice') {
       const next = store.convertToInvoice(id);
       if (next != null) router.replace({ pathname: '/doc/[id]', params: { id: String(next) } });
+      else if (!store.numbersLeft('INV')) notify('No numbers left', store.NUMBERS_FULL);
     } else if (made && pick === `Open ${made.number}`) {
       router.push({ pathname: '/doc/[id]', params: { id: String(made.id) } });
     } else if (pick === 'Duplicate') {
       const next = store.duplicate(id);
+      const kind = store.getState().data.docs.find(d => d.id === id)?.kind;
       if (next != null) router.replace({ pathname: '/doc/[id]', params: { id: String(next) } });
+      else if (kind && !store.numbersLeft(kind)) notify('No numbers left', store.NUMBERS_FULL);
     } else if (pick === 'Delete') {
       // Asked about the document as it is now, and deleted only if it is still that way when the answer comes.
       for (;;) {

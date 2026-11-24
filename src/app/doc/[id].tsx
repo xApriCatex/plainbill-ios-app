@@ -110,6 +110,10 @@ export default function DocScreen() {
     } else if (r.result === 'failed') {
       haptic.no();
       notify('The PDF was not sent', r.message);
+    } else if (r.result === 'sent' && r.unsaved) {
+      // The PDF went, but its new status is not on the phone yet: say so plainly, and no rating prompt.
+      haptic.no();
+      notify('Sent, but not saved', r.message);
     } else if (r.result === 'sent') {
       haptic.done();
       touch();
@@ -387,6 +391,7 @@ function LineRow({
           value={item.qtyMilli}
           show={showQty}
           parse={readQty}
+          always={item.review === true || item.review === 'qty'}
           onBad={b => markBad(`q${item.id}`, b)}
           onValue={n => onChange({ qtyMilli: n })}
         />
@@ -398,6 +403,7 @@ function LineRow({
           show={showMoney}
           parse={readMoney}
           bad="Not an amount"
+          always={item.review === true || item.review === 'price'}
           onBad={b => markBad(`p${item.id}`, b)}
           onValue={n => onChange({ unitCents: n })}
         />
@@ -410,7 +416,8 @@ function LineRow({
       </View>
       {item.review && (
         <Text style={[styles.small, { color: c.toss }]}>
-          Check this line: a damaged file lost its price or quantity. Type them in again; it cannot be sent until then.
+          Check this line: a damaged file lost its {item.review === 'price' ? 'price' : item.review === 'qty' ? 'quantity' : 'price and quantity'}.
+          Type {item.review === true ? 'them' : 'it'} in again; it cannot be sent until then.
         </Text>
       )}
     </View>

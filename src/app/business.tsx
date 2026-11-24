@@ -100,7 +100,7 @@ export default function BusinessScreen() {
       }
       const yes = await confirm(
         'Replace what is on this phone?',
-        `The backup has ${contents.summary}. Everything Plainbill holds on this phone now will be replaced by it. If you are not sure, make a backup of this phone first.`,
+        `The backup has ${contents.summary}. Everything Plainbill holds on this phone now will be replaced by it. If you are not sure, make a backup of this phone first.${contents.note ? `\n\n${contents.note}` : ''}`,
         'Replace',
         true,
       );
@@ -108,7 +108,7 @@ export default function BusinessScreen() {
       await store.restore(contents);
       setCurrency(store.getState().data.business.currency);
       haptic.done();
-      notify('Backup restored', `Plainbill now holds ${contents.summary}.`);
+      notify('Backup restored', `Plainbill now holds ${contents.summary}.${contents.note ? ` ${contents.note}` : ''}`);
     } catch (e) {
       haptic.no();
       notify('Nothing was restored', e instanceof Error ? e.message : String(e));
@@ -159,12 +159,15 @@ export default function BusinessScreen() {
         <Text style={[styles.label, { color: c.muted }]}>Logo</Text>
         {logo ? (
           <Image source={{ uri: logo }} style={styles.logo} resizeMode="contain" accessibilityLabel="Your logo" />
+        ) : b.logo ? (
+          // Saved as the logo, but its file is gone from the phone: said plainly, never shown as "no logo".
+          <Text style={[styles.body, { color: c.toss }]}>The logo file is missing from this phone. Add it again, or remove it.</Text>
         ) : (
           <Text style={[styles.body, { color: c.muted }]}>No logo yet. It goes in the top corner of the PDF.</Text>
         )}
         <View style={styles.pair}>
           <Button label={logo ? 'Change logo' : 'Add logo'} kind="secondary" busy={busy === 'logo'} onPress={pickLogo} style={{ flex: 1 }} />
-          {logo && <Button label="Remove logo" kind="plain" onPress={() => void store.setLogo(null)} style={{ flex: 1 }} />}
+          {(logo || b.logo) && <Button label="Remove logo" kind="plain" onPress={() => void store.setLogo(null)} style={{ flex: 1 }} />}
         </View>
       </View>
 

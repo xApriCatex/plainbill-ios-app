@@ -23,7 +23,9 @@ export function decimalMark(locale?: string): string {
 function grouped(t: string, mark: string) {
   const g = t.split(mark);
   if (g.length < 2) return false;
-  if (g.slice(1).every(x => x.length === 3)) return true;
+  // The first group is one to three digits: "12,3" or ",250" is a slip, not a thousands mark.
+  if (!/^[-+]?\d{1,3}$/.test(g[0])) return false;
+  if (g.slice(1).every(x => /^\d{3}$/.test(x))) return true;
   return g.length > 2 && g[g.length - 1].length === 3 && g.slice(1, -1).every(x => x.length === 2) && g[0].replace(/^[-+]/, '').length <= 2;
 }
 
@@ -48,7 +50,7 @@ function westernDigits(text: string): string {
     .normalize('NFKC')
     .replace(/\p{Nd}/gu, digitValue)
     .replace(/\u066B/g, '.')
-    .replace(/[\u066C\u2019\u02BC]/g, '')
+    .replace(/[\u066C\u2019\u02BC]/g, "'")
     .replace(/\u2212/g, '-');
 }
 
@@ -58,25 +60,39 @@ function count(t: string, ch: string) {
 
 /** Turns what the person typed into a plain "-123.45" string, or null when it cannot be read. */
 export function plainDecimal(text: string, mark = decimalMark()): string | null {
-  const t = westernDigits(text).trim().replace(/[\s  ']/g, '');
+  // Spaces and apostrophes only ever group thousands ("1 250,50", Swiss "1'250.50"): they become one mark, checked
+  // like any other below, never just dropped ("12'3.45" is a slip, not 123.45).
+  const t = westernDigits(text)
+    .trim()
+    .replace(/^([-+])\s+/, '$1')
+    .replace(/[\s  ']/g, "'");
   if (!t) return null;
   const dots = count(t, '.');
   const commas = count(t, ',');
-  let plain: string;
+  // Which mark is the decimal one (null for a whole number); the whole part is then checked for proper grouping.
+  let dec: string | null;
   if (dots > 0 && commas > 0) {
     // both marks: the last one is the decimal mark ("1,250.50", "1.250,50")
-    plain = t.lastIndexOf('.') > t.lastIndexOf(',') ? t.replace(/,/g, '') : t.replace(/\./g, '').replace(',', '.');
+    dec = t.lastIndexOf('.') > t.lastIndexOf(',') ? '.' : ',';
   } else if (commas > 0) {
-    if (mark === ',' && commas === 1) plain = t.replace(',', '.');
-    else if (mark !== ',' && grouped(t, ',')) plain = t.replace(/,/g, '');
-    else if (commas === 1) plain = t.replace(',', '.');
+    if (mark === ',' && commas === 1) dec = ',';
+    else if (mark !== ',' && grouped(t, ',')) dec = null;
+    else if (commas === 1) dec = ',';
     else return null;
   } else if (dots > 0) {
-    if (mark === '.' && dots === 1) plain = t;
-    else if (mark !== '.' && grouped(t, '.')) plain = t.replace(/\./g, '');
-    else if (dots === 1) plain = t;
+    if (mark === '.' && dots === 1) dec = '.';
+    else if (mark !== '.' && grouped(t, '.')) dec = null;
+    else if (dots === 1) dec = '.';
     else return null;
-  } else plain = t;
+  } else dec = null;
+  const at = dec ? t.lastIndexOf(dec) : -1;
+  const whole = at < 0 ? t : t.slice(0, at);
+  const frac = at < 0 ? '' : t.slice(at + 1);
+  // The whole part holds at most one kind of thousands mark, in proper groups. Anything else is refused, so the field
+  // says "Not an amount" instead of charging a number the person did not mean ("12,3.45" is not 123.45).
+  const marks = [...new Set(whole.replace(/^[-+]/, '').replace(/\d/g, ''))];
+  if (marks.length > 1 || (marks.length === 1 && !grouped(whole, marks[0]))) return null;
+  const plain = (marks.length ? whole.split(marks[0]).join('') : whole) + (dec ? `.${frac}` : '');
   return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(plain) ? plain : null;
 }
 

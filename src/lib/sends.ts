@@ -52,11 +52,13 @@ export function paywallTitle(limit: boolean, unlimited: boolean, sent: Sent, now
   return { usedUp, title: unlimited ? 'Unlimited is on' : usedUp ? 'This month’s free invoices are used' : 'Plainbill Unlimited' };
 }
 
+/** The readable keys of a list (anything else gives none). */
+export const sentList = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isSentKey) : []);
+
 export function parseSent(raw: string | null): string[] {
   if (!raw) return [];
   try {
-    const v = JSON.parse(raw);
-    return Array.isArray(v) ? v.filter(isSentKey) : [];
+    return sentList(JSON.parse(raw));
   } catch {
     return [];
   }

@@ -12,6 +12,7 @@ import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
 import { useUnlock } from '@/lib/unlock';
+import { notify } from '@/ui/ask';
 import { Button } from '@/ui/Button';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
@@ -63,7 +64,13 @@ export default function Home() {
     oncePerBurst(`new:${tab}`, () => {
       haptic.decide();
       if (tab === 'CLIENTS') router.push({ pathname: '/client/[id]', params: { id: String(store.createClient()), fresh: '1' } });
-      else openDoc(store.createDoc(tab as Kind), true);
+      else {
+        const id = store.createDoc(tab as Kind);
+        if (id == null) {
+          haptic.no();
+          notify('No numbers left', store.NUMBERS_FULL);
+        } else openDoc(id, true);
+      }
     });
 
   const header = (
@@ -93,6 +100,7 @@ export default function Home() {
             Plainbill could not read its saved data, so it is leaving that file untouched and not saving over it. Restore
             a backup in My business, or contact apricate00@gmail.com.
           </Text>
+          <Button label="Try again" kind="secondary" onPress={() => void store.retryLoad()} hint="Reads the saved data again" />
         </View>
       )}
       {repaired > 0 && !loadFailed && (
@@ -126,7 +134,7 @@ export default function Home() {
         : tab === 'INV'
           ? 'No invoices yet. Tap New invoice to write your first one.'
           : tab === 'EST'
-            ? `No ${est}s yet. ${usesQuote ? 'A' : 'An'} ${est} turns into an invoice with one tap when the job is done.`
+            ? `No ${est}s yet. ${usesQuote ? 'A' : 'An'} ${est} turns into an invoice in two taps (More, then Turn into invoice) when the job is done.`
             : 'No clients yet. Clients you add are kept for every new document.'}
     </Text>
   );

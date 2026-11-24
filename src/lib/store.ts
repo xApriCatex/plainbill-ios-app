@@ -337,13 +337,18 @@ export function noteSend(number: string, now = new Date()): string | null {
   const sent = sends.countSend(state.sent, now, number);
   if (sent.length === state.sent.length) return null;
   set({ sent });
+  noted = { key: sent[sent.length - 1], wasUnsaved: sentUnsaved };
   sentUnsaved = true;
-  return sent[sent.length - 1];
+  return noted.key;
 }
+let noted: { key: string; wasUnsaved: boolean } | null = null;
 
 /** Takes back a count made by noteSend whose save failed (APP-CHECKLIST rule 41d: a failed save charges nothing). */
 export function forgetSend(key: string) {
   if (state.sent.includes(key)) set({ sent: state.sent.filter(k => k !== key) });
+  // Nothing is left for the keychain to take unless something already was.
+  if (noted?.key === key) sentUnsaved = noted.wasUnsaved;
+  noted = null;
 }
 
 /** Counts one free send and writes both copies: the keychain and the book's own file. */

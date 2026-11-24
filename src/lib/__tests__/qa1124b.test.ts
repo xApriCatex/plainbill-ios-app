@@ -144,7 +144,7 @@ const backupOf = (store: Store, sent: string[] = [], change?: (o: Record<string,
 };
 
 // ---------- round 2: the outside re-read (reports/qa-sweep-2026-11-24-plainbill-ios-reread.md) ----------
-let mockBeforeWrite: ((name: string) => Promise<void>) | null = null;
+let mockBeforeWrite: ((name: string) => Promise<unknown>) | null = null;
 beforeEach(() => {
   mockBeforeWrite = null;
 });

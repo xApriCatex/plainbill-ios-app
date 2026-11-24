@@ -8,7 +8,7 @@ import { cacheText, logoBase64, logoDataUri } from './files';
 import { isoDay } from './model';
 import { fileName, pdfHtml, shareTitle } from './pdf';
 import { pdfFile, shareFile } from './share';
-import { canSend, flush, getState, noteSend, reloadSentIfNeeded, sentKnown, setStatus } from './store';
+import { canSend, flush, forgetSend, getState, noteSend, reloadSentIfNeeded, sentKnown, setStatus } from './store';
 import { isUnlimited } from './unlock';
 
 /** [unsaved]: the file left the phone, but what that changed (the invoice marked sent) could not be saved yet. */
@@ -85,10 +85,11 @@ async function sendOne(docId: number): Promise<Outcome> {
     // A draft that has gone to the client is sent (its client details are kept as they were), written at once so
     // the app being closed straight after cannot leave it a draft. Only if it is still the same document.
     if (same()?.status === 'DRAFT') setStatus(docId, 'SENT');
-    // The free send is counted now, in memory, so it rides in the same book save as the new status (both land or
-    // neither does; a failed save keeps both for the retry), and the keychain copy is written after it.
-    if (doc.kind === 'INV' && !isUnlimited()) noteSend(doc.number, checkedAt);
+    // The free send is counted now, in memory, so it rides in the same book save as the new status: both land
+    // together, and the keychain copy is written after it. A save that fails charges nothing (APP-CHECKLIST rule 41d).
+    const charged = doc.kind === 'INV' && !isUnlimited() ? noteSend(doc.number, checkedAt) : null;
     const saved = await flush();
+    if (!saved && charged) forgetSend(charged);
     await reloadSentIfNeeded();
     if (!saved) return { result: 'sent', unsaved: true, message: SENT_UNSAVED };
     return { result: 'sent' };

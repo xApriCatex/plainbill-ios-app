@@ -333,12 +333,17 @@ export function canSend(number: string, unlocked: boolean, now = new Date()): bo
 
 /** Counts one free send in memory only, called once the share sheet says the PDF went somewhere: the next book save
  *  carries it in the same write as the invoice's new status, and the keychain copy follows (reloadSentIfNeeded). */
-export function noteSend(number: string, now = new Date()): boolean {
+export function noteSend(number: string, now = new Date()): string | null {
   const sent = sends.countSend(state.sent, now, number);
-  if (sent.length === state.sent.length) return false;
+  if (sent.length === state.sent.length) return null;
   set({ sent });
   sentUnsaved = true;
-  return true;
+  return sent[sent.length - 1];
+}
+
+/** Takes back a count made by noteSend whose save failed (APP-CHECKLIST rule 41d: a failed save charges nothing). */
+export function forgetSend(key: string) {
+  if (state.sent.includes(key)) set({ sent: state.sent.filter(k => k !== key) });
 }
 
 /** Counts one free send and writes both copies: the keychain and the book's own file. */

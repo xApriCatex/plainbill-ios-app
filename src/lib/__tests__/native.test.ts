@@ -164,7 +164,7 @@ describe('Unlimited on the phone', () => {
     kit.owned = false;
     await u.startUnlock();
     expect(u.isUnlimited()).toBe(false);
-    expect(mockSecrets.unlimited).toBe('0');
+    expect(mockSecrets.unlimited).toMatch(/^0:[0-9]+$/);
   });
 
   it('a new phone with the purchase on the account unlocks without restore', async () => {
@@ -172,7 +172,7 @@ describe('Unlimited on the phone', () => {
     kit.owned = true;
     await u.startUnlock();
     expect(u.isUnlimited()).toBe(true);
-    expect(mockSecrets.unlimited).toBe('1');
+    expect(mockSecrets.unlimited).toMatch(/^1:[0-9]+$/);
   });
 
   it('buying unlocks it; cancelling shows no error; a real failure does', async () => {
@@ -274,7 +274,7 @@ describe('Unlimited on the phone', () => {
     back.forEach(h => h('active'));
     for (let i = 0; i < 5; i++) await tick();
     expect(u.isUnlimited()).toBe(true);
-    expect(mockSecrets.unlimited).toBe('1');
+    expect(mockSecrets.unlimited).toMatch(/^1:[0-9]+$/);
   });
 
   it('40z: a purchase confirmed by the store while the app is open unlocks at once', async () => {
@@ -604,7 +604,7 @@ describe('41b: a late check never undoes a newer answer', () => {
     release();
     await slow;
     expect(u.isUnlimited()).toBe(true);
-    expect(mockSecrets.unlimited).toBe('1');
+    expect(mockSecrets.unlimited).toMatch(/^1:[0-9]+$/);
   });
 
   it('a slow restore that started before a purchase reports it and does not overwrite it', async () => {
@@ -823,7 +823,7 @@ describe('review 3: a found purchase always wins over an older or overlapping "n
     release([{ productId: 'app.plainbill.unlimited' }]);
     expect(await r).toBe('restored');
     expect(u.isUnlimited()).toBe(true);
-    expect(mockSecrets.unlimited).toBe('1');
+    expect(mockSecrets.unlimited).toMatch(/^1:[0-9]+$/);
   });
 
   it('a slow check that finds it, overtaken by a newer "no", still unlocks', async () => {

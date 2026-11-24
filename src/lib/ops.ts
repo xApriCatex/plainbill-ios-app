@@ -8,6 +8,7 @@ import {
   nextNumber,
   numberPart,
   PREFIX,
+  reviewLeft,
   type Client,
   type Data,
   type Doc,
@@ -33,10 +34,19 @@ function topId(data: Data): number {
   return top;
 }
 
-/** Hands out the next number for [kind] and moves the business counter on. */
-function claim(data: Data, kind: Kind): { number: string; data: Data } {
+const lastIssued = (data: Data, kind: Kind) => (kind === 'EST' ? data.business.lastEstimateNo : data.business.lastInvoiceNo);
+
+/** False once every number Plainbill can keep for [kind] has been handed out (a new one would repeat one). */
+export const numbersLeft = (data: Data, kind: Kind) => nextNumber(kind, data.docs, lastIssued(data, kind)) != null;
+
+export const NUMBERS_FULL =
+  'Plainbill has used every document number it can keep (up to 999999999), so a new one would repeat an old number. Restore a backup with lower numbers, or contact apricate00@gmail.com.';
+
+/** Hands out the next number for [kind] and moves the business counter on; null when there is none left. */
+function claim(data: Data, kind: Kind): { number: string; data: Data } | null {
   const est = kind === 'EST';
-  const n = nextNumber(kind, data.docs, est ? data.business.lastEstimateNo : data.business.lastInvoiceNo);
+  const n = nextNumber(kind, data.docs, lastIssued(data, kind));
+  if (n == null) return null;
   const business = est ? { ...data.business, lastEstimateNo: n } : { ...data.business, lastInvoiceNo: n };
   return { number: label(PREFIX[kind], n), data: { ...data, business } };
 }
@@ -46,8 +56,10 @@ function copyItems(items: readonly Item[], fromDoc: number, toDoc: number, first
   return items.filter(i => i.docId === fromDoc).map(i => ({ ...i, id: id++, docId: toDoc }));
 }
 
+/** Throws when no number is left: callers check numbersLeft first (store.createDoc does). */
 export function newDoc(data: Data, kind: Kind, today: number, now = Date.now()): { data: Data; id: number } {
   const c = claim(data, kind);
+  if (!c) throw new Error(NUMBERS_FULL);
   const b = c.data.business;
   const id = topId(data) + 1;
   const doc: Doc = {
@@ -78,6 +90,7 @@ export function convertToInvoice(data: Data, estimateId: number, today: number, 
   const est = data.docs.find(d => d.id === estimateId && d.kind === 'EST');
   if (!est || data.docs.some(d => d.fromEstimateId === est.id)) return null;
   const c = claim(data, 'INV');
+  if (!c) return null;
   const id = topId(data) + 1;
   const notes = [est.notes, c.data.business.paymentNotes].filter(s => s.trim()).join('\n\n');
   const inv: Doc = {
@@ -103,6 +116,7 @@ export function duplicate(data: Data, docId: number, today: number, now = Date.n
   const src = data.docs.find(d => d.id === docId);
   if (!src) return null;
   const c = claim(data, src.kind);
+  if (!c) return null;
   const id = topId(data) + 1;
   const copy: Doc = {
     ...src,
@@ -215,11 +229,12 @@ export function addItem(data: Data, docId: number, fill?: Partial<Pick<Item, 'de
 export function editItem(data: Data, itemId: number, change: Partial<Pick<Item, 'description' | 'qtyMilli' | 'unitCents'>>): Data {
   const it = data.items.find(i => i.id === itemId);
   if (!it) return data;
-  // Typing a price or quantity again settles a line a damaged file left for checking.
-  const settle = change.unitCents !== undefined || change.qtyMilli !== undefined;
+  // Typing a price again settles a lost price, and a quantity a lost quantity: never one for the other.
   const next = (i: Item): Item => {
     const out = { ...i, ...change };
-    if (settle) delete out.review;
+    const left = reviewLeft(i.review, change.unitCents !== undefined, change.qtyMilli !== undefined);
+    if (left) out.review = left;
+    else delete out.review;
     return out;
   };
   return touch({ ...data, items: data.items.map(i => (i.id === itemId ? next(i) : i)) }, it.docId);
@@ -312,7 +327,7 @@ export function sameNameAs(data: Data, clientId: number): Client | undefined {
 export function leaveClient(data: Data, clientId: number): Data {
   const c = data.clients.find(x => x.id === clientId);
   if (!c) return data;
-  const name = tidyName(c.name) || tidyName(c.email) || tidyName(c.phone) || tidyName(c.address.split('\n')[0] ?? '');
+  const name = tidyName(c.name) || tidyName(c.email) || tidyName(c.phone) || tidyName(c.address.split('\n').find(l => l.trim()) ?? '');
   if (!name) return dropClientIfBlank(data, clientId);
   let out = name === c.name ? data : editClient(data, clientId, { name });
   const twin = sameNameAs(out, clientId);

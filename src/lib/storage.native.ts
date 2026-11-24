@@ -2,21 +2,30 @@
 import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 
-export async function readText(name: string): Promise<string | null> {
-  // The main file, or the previous copy if the app was stopped between the two steps of a save. A file that is
-  // there but cannot be read throws, so the store locks saving instead of treating it as a fresh start and
-  // writing an empty book over it (APP-CHECKLIST rule 9).
+const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/** One file's text, null when it is not there; a few tries before a read error is passed on. */
+async function readOne(name: string): Promise<string | null> {
   let failure: unknown = null;
-  for (const n of [name, `${name}.old`]) {
+  for (let i = 0; i < 3; i++) {
     try {
-      const f = new File(Paths.document, n);
-      if (f.exists) return await f.text();
+      const f = new File(Paths.document, name);
+      return f.exists ? await f.text() : null;
     } catch (e) {
       failure = e;
+      await pause(150 * (i + 1));
     }
   }
-  if (failure) throw failure;
-  return null;
+  throw failure;
+}
+
+export async function readText(name: string): Promise<string | null> {
+  // The main file is the truth whenever it is there: the previous copy is read only when the main file is missing
+  // (the app was stopped between the two steps of a save). A main file that cannot be read throws, so the store locks
+  // saving; it never opens the older copy instead and then saves that over the newer book (APP-CHECKLIST rule 9).
+  const main = await readOne(name);
+  if (main !== null) return main;
+  return await readOne(`${name}.old`);
 }
 
 /** Writes a temporary file, moves the current file aside, swaps the new one in, then drops the old one. Whenever
@@ -36,8 +45,6 @@ export async function writeText(name: string, text: string): Promise<void> {
   await tmp.move(new File(Paths.document, name));
   if (old.exists) old.delete();
 }
-
-const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** The keychain value, null when there is none, or undefined when the keychain could not be read (after retries). */
 export async function readSecret(key: string): Promise<string | null | undefined> {

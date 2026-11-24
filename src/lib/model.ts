@@ -45,6 +45,16 @@ export type Doc = {
   snapAddress: string;
 };
 
+export type Review = true | 'price' | 'qty';
+
+/** What is still to check after the price and/or quantity were typed again; undefined once nothing is. */
+export function reviewLeft(r: Review | undefined, price: boolean, qty: boolean): Review | undefined {
+  if (!r) return undefined;
+  const p = (r === true || r === 'price') && !price;
+  const q = (r === true || r === 'qty') && !qty;
+  return p && q ? true : p ? 'price' : q ? 'qty' : undefined;
+}
+
 export type Item = {
   id: number;
   docId: number;
@@ -52,8 +62,9 @@ export type Item = {
   description: string;
   qtyMilli: number;
   unitCents: number;
-  /** Set when a damaged file lost this line's price or quantity: shown as "check this line", never sent as is. */
-  review?: true;
+  /** Set when a damaged file lost this line's price ('price'), quantity ('qty') or both (true): shown as "check this
+   *  line", never sent as is. Each part is settled only by typing that number again. */
+  review?: Review;
 };
 
 /** lastId: the highest id ever handed out, so an id is never given to a second record after a delete. Kept in the
@@ -121,15 +132,16 @@ export function label(prefix: string, n: number): string {
   return prefix + String(n).padStart(4, '0');
 }
 
-/** One past the highest number used so far, or past the last one handed out, whichever is higher. */
-export function nextNumber(kind: Kind, docs: readonly Doc[], lastIssued: number): number {
+/** One past the highest number used so far, or past the last one handed out, whichever is higher. Null when that
+ *  would pass the highest number Plainbill keeps: never a number some document already has. */
+export function nextNumber(kind: Kind, docs: readonly Doc[], lastIssued: number): number | null {
   let top = lastIssued;
   for (const d of docs) {
     if (d.kind !== kind) continue;
     const n = numberPart(d.number, PREFIX[kind]);
     if (n != null && n > top) top = n;
   }
-  return Math.min(top + 1, MAX_NO);
+  return top < MAX_NO ? top + 1 : null;
 }
 
 // ---- reading a document ----

@@ -8,11 +8,10 @@ const light = {
   text: '#1A1A1A',
   muted: '#67645E',
   line: '#DDD9D0',
-  keep: '#1E7F47', // paid
+  keep: '#1B7743', // paid; 4.5:1 on a pressed row too (rule 43da)
   toss: '#B8352B', // overdue, delete
   primary: '#1F3A5F', // ink blue
   onPrimary: '#FFFFFF',
-  onToss: '#FFFFFF', // text on the toss fill: 4.5:1 or better in both schemes
   banner: '#FFF4D6',
 };
 
@@ -27,11 +26,13 @@ const dark: typeof light = {
   toss: '#F2675C',
   primary: '#C9D8EE',
   onPrimary: '#14243A',
-  onToss: '#111111', // white on this lighter red is only 3:1
   banner: '#2E2817',
 };
 
 export type Colors = typeof light;
+
+/** Both schemes, for the contrast test over every token (rule 43da). */
+export const palettes = { light, dark };
 
 export function useColors(): Colors {
   return useColorScheme() === 'dark' ? dark : light;

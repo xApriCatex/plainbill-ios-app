@@ -55,6 +55,13 @@ function claim(data: Data, kind: Kind): { number: string; data: Data } | null {
   return { number: label(PREFIX[kind], n), data: { ...data, business } };
 }
 
+/** Rule 43cm: a change is stamped after every earlier one, so "newest first" holds even after the clock was set back. */
+function after(data: Data, now: number): number {
+  let top = 0;
+  for (const d of data.docs) if (d.updatedAt > top) top = d.updatedAt;
+  return Math.max(now, top + 1);
+}
+
 function copyItems(items: readonly Item[], fromDoc: number, toDoc: number, firstId: number): Item[] {
   let id = firstId;
   return items.filter(i => i.docId === fromDoc).map(i => ({ ...i, id: id++, docId: toDoc }));
@@ -78,7 +85,7 @@ export function newDoc(data: Data, kind: Kind, today: number, now = Date.now()):
     discountRate: 0,
     notes: kind === 'INV' ? b.paymentNotes : '',
     fromEstimateId: null,
-    updatedAt: now,
+    updatedAt: after(data, now),
     currency: b.currency,
     snapName: '',
     snapEmail: '',
@@ -97,6 +104,7 @@ export function convertToInvoice(data: Data, estimateId: number, today: number, 
   if (!c) return null;
   const id = topId(data) + 1;
   const notes = [est.notes, c.data.business.paymentNotes].filter(s => s.trim()).join('\n\n');
+  const at = after(data, now);
   const inv: Doc = {
     ...est,
     id,
@@ -107,12 +115,12 @@ export function convertToInvoice(data: Data, estimateId: number, today: number, 
     status: 'DRAFT',
     notes,
     fromEstimateId: est.id,
-    updatedAt: now,
+    updatedAt: at,
     currency: billable(est.currency, c.data),
   };
   // Leaving draft keeps a copy of the client, exactly as setStatus does, so later edits to the client do not rewrite it.
   const kept = est.status === 'DRAFT' && est.clientId != null ? snap(data.clients.find(x => x.id === est.clientId)) : {};
-  const docs = data.docs.map(d => (d.id === est.id ? { ...d, ...kept, status: 'CONVERTED' as Status, updatedAt: now } : d));
+  const docs = data.docs.map(d => (d.id === est.id ? { ...d, ...kept, status: 'CONVERTED' as Status, updatedAt: at } : d));
   const copied = copyItems(data.items, est.id, id, id + 1);
   return { id, data: { ...c.data, docs: [...docs, inv], items: [...data.items, ...copied], lastId: id + copied.length } };
 }
@@ -131,7 +139,7 @@ export function duplicate(data: Data, docId: number, today: number, now = Date.n
     dueDay: src.dueDay == null ? null : dueFrom(today, src.dueDay - src.issueDay),
     status: 'DRAFT',
     fromEstimateId: null,
-    updatedAt: now,
+    updatedAt: after(data, now),
     currency: billable(src.currency, c.data),
   };
   const copied = copyItems(data.items, src.id, id, id + 1);
@@ -142,7 +150,8 @@ export function editDoc(data: Data, docId: number, change: Partial<Omit<Doc, 'id
   const d = data.docs.find(x => x.id === docId);
   // 42s: a change that would leave dates the app could not read back on the next launch is refused, not saved.
   if (d && ('issueDay' in change || 'dueDay' in change) && !readable({ ...d, ...change })) return data;
-  return { ...data, docs: data.docs.map(x => (x.id === docId ? { ...x, ...change, updatedAt: now } : x)) };
+  const at = after(data, now);
+  return { ...data, docs: data.docs.map(x => (x.id === docId ? { ...x, ...change, updatedAt: at } : x)) };
 }
 
 function snap(c: Client | undefined): Pick<Doc, 'snapName' | 'snapEmail' | 'snapPhone' | 'snapAddress'> {
@@ -253,7 +262,8 @@ export function removeItem(data: Data, itemId: number): Data {
 }
 
 function touch(data: Data, docId: number, now = Date.now()): Data {
-  return { ...data, docs: data.docs.map(d => (d.id === docId ? { ...d, updatedAt: now } : d)) };
+  const at = after(data, now);
+  return { ...data, docs: data.docs.map(d => (d.id === docId ? { ...d, updatedAt: at } : d)) };
 }
 
 export type Suggestion = { description: string; unitCents: number };

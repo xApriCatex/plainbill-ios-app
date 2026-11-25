@@ -5,7 +5,8 @@ export const BURST_MS = 700;
 const last = new Map<string, number>();
 
 /** Runs make() unless the same key ran less than BURST_MS ago; then returns null and makes nothing. */
-export function oncePerBurst<T>(key: string, make: () => T, now = Date.now()): T | null {
+// Timed on the steady clock (rule 43cm): the phone's clock being changed between two taps never lets both through.
+export function oncePerBurst<T>(key: string, make: () => T, now = performance.now()): T | null {
   const t = last.get(key);
   if (t !== undefined && now - t >= 0 && now - t < BURST_MS) return null;
   last.set(key, now);

@@ -82,7 +82,7 @@ type Kit = {
 };
 const kit: Kit = { owned: false, connects: true, restoreThrows: false, calls: [] };
 jest.mock('expo-iap', () => ({
-  ErrorCode: { UserCancelled: 'user-cancelled' },
+  ErrorCode: { UserCancelled: 'user-cancelled', DeferredPayment: 'deferred-payment', Pending: 'pending' },
   initConnection: async () => {
     if (kit.n) kit.n.init++;
     if (kit.connects === 'throws') throw new Error('no store');
@@ -1104,6 +1104,71 @@ describe('42b: the native calls really happen', () => {
     expect(shares).toEqual([{ url: 'cache/a.pdf', title: 'Invoice' }]);
     answer = rn.Share.dismissedAction;
     expect(await sh.shareFile('cache/a.pdf', 'a.pdf', 'Invoice')).toBe(false);
+  });
+});
+
+// Rule sweep 2026-11-25 (APP-CHECKLIST 43cb, 43cc, 43cm, 43df).
+describe('43cb-43df: revoked purchases, Ask to Buy, clock set back, red fields', () => {
+  const revoked = { productId: 'app.plainbill.unlimited', revocationDateIOS: 1_700_000_000_000 };
+
+  it('43cb: a purchase Apple revoked never counts in the purchase list', async () => {
+    const { u } = freshUnlock('1');
+    require('expo-iap').getAvailablePurchases = async () => [revoked];
+    await u.startUnlock();
+    expect(u.isUnlimited()).toBe(false);
+  });
+
+  it('43cb: a revoked or still-pending purchase from the live listener does not unlock', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    kit.onPurchase!(revoked);
+    kit.onPurchase!({ productId: 'app.plainbill.unlimited', purchaseState: 'pending' } as never);
+    await tick();
+    expect(u.isUnlimited()).toBe(false);
+    kit.onPurchase!({ productId: 'app.plainbill.unlimited' });
+    expect(u.isUnlimited()).toBe(true);
+  });
+
+  it('43cc: Ask to Buy is a waiting state in plain words, not a failure, and stops the spinner', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    await u.buy();
+    kit.onError!({ code: 'deferred-payment', message: 'SKErrorDomain 4' });
+    expect(u._state().busy).toBe(false);
+    expect(u._state().error).toMatch(/approv/i);
+    expect(u._state().error).not.toMatch(/SKError/);
+    expect(u.isUnlimited()).toBe(false);
+  });
+
+  it('43cm: the remembered answer is stamped after the one it replaces, even with the clock set back', async () => {
+    // "Owned" was written while the clock ran a year fast; the refund is seen after it was put right.
+    const ahead = Date.now() + 365 * 86_400_000;
+    const { u } = freshUnlock(`1:${ahead}`);
+    mockFiles['unlimited.flag'] = `1:${ahead}`;
+    kit.owned = false;
+    await u.startUnlock();
+    await tick();
+    expect(u.newestCopy(mockSecrets.unlimited, `1:${ahead}`)).toBe('0');
+    expect(u.newestCopy(mockFiles['unlimited.flag'], `1:${ahead}`)).toBe('0');
+  });
+
+  it('43df: a field shown in red stops the PDF, the spreadsheet and the backup, with the reason', async () => {
+    const store = freshStore();
+    const send = require('../send') as typeof import('../send');
+    const invalid = require('../invalid') as typeof import('../invalid');
+    mockShared = true;
+    await store.init();
+    const id = store.createDoc('INV');
+    store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
+    const screen = {};
+    invalid.markInvalid(id, screen, 'tax', true);
+    for (const out of [await send.sendPdf(id), await send.sendCsv(), await send.sendBackup()]) {
+      expect(out.result).toBe('failed');
+      expect(out.message).toMatch(/marked in red/);
+    }
+    expect(mockShares).toBe(0);
+    invalid.markInvalid(id, screen, 'tax', false);
+    expect((await send.sendPdf(id)).result).toBe('sent');
   });
 });
 

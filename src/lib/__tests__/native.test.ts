@@ -900,6 +900,32 @@ describe('review 5: every export waits for the save and stops if it failed', () 
   }
 });
 
+// Rule sweep 2026-11-25 (APP-CHECKLIST 43df). Before the 42b tests, which swap the files module for good.
+describe('43df: red fields block what uses their saved value', () => {
+  it('43df: a field shown in red stops the PDF, the spreadsheet and the backup, with the reason', async () => {
+    const store = freshStore();
+    const send = require('../send') as typeof import('../send');
+    const invalid = require('../invalid') as typeof import('../invalid');
+    mockShared = true;
+    await store.init();
+    const id = store.createDoc('INV');
+    store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
+    const screen = {};
+    invalid.markInvalid(id, screen, 'tax', true);
+    for (const out of [await send.sendPdf(id), await send.sendCsv(), await send.sendBackup()]) {
+      expect(out.result).toBe('failed');
+      expect(out.message).toMatch(/marked in red/);
+    }
+    expect(mockShares).toBe(0);
+    invalid.markInvalid(id, screen, 'tax', false);
+    expect(await send.sendPdf(id)).toEqual({ result: 'sent' });
+    // A screen closing takes its marks with it.
+    invalid.markInvalid(id, screen, 'qty', true);
+    invalid.clearInvalid(screen);
+    expect((await send.sendCsv()).result).toBe('sent');
+  });
+});
+
 describe('43l: an outward step is re-checked at the moment it happens', () => {
   const setApp = (s: string) => ((require('react-native').AppState as { currentState: string }).currentState = s);
   afterEach(() => setApp('active'));
@@ -1107,8 +1133,8 @@ describe('42b: the native calls really happen', () => {
   });
 });
 
-// Rule sweep 2026-11-25 (APP-CHECKLIST 43cb, 43cc, 43cm, 43df).
-describe('43cb-43df: revoked purchases, Ask to Buy, clock set back, red fields', () => {
+// Rule sweep 2026-11-25 (APP-CHECKLIST 43cb, 43cc, 43cm).
+describe('43cb-43cm: revoked purchases, Ask to Buy, clock set back', () => {
   const revoked = { productId: 'app.plainbill.unlimited', revocationDateIOS: 1_700_000_000_000 };
 
   it('43cb: a purchase Apple revoked never counts in the purchase list', async () => {
@@ -1150,25 +1176,6 @@ describe('43cb-43df: revoked purchases, Ask to Buy, clock set back, red fields',
     await tick();
     expect(u.newestCopy(mockSecrets.unlimited, `1:${ahead}`)).toBe('0');
     expect(u.newestCopy(mockFiles['unlimited.flag'], `1:${ahead}`)).toBe('0');
-  });
-
-  it('43df: a field shown in red stops the PDF, the spreadsheet and the backup, with the reason', async () => {
-    const store = freshStore();
-    const send = require('../send') as typeof import('../send');
-    const invalid = require('../invalid') as typeof import('../invalid');
-    mockShared = true;
-    await store.init();
-    const id = store.createDoc('INV');
-    store.editItem(store.getState().data.items.find(i => i.docId === id)!.id, { description: 'Work', unitCents: 100 });
-    const screen = {};
-    invalid.markInvalid(id, screen, 'tax', true);
-    for (const out of [await send.sendPdf(id), await send.sendCsv(), await send.sendBackup()]) {
-      expect(out.result).toBe('failed');
-      expect(out.message).toMatch(/marked in red/);
-    }
-    expect(mockShares).toBe(0);
-    invalid.markInvalid(id, screen, 'tax', false);
-    expect((await send.sendPdf(id)).result).toBe('sent');
   });
 });
 

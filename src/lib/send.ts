@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 
 import { csv, exportBackup } from './backup';
 import { cacheText, logoBase64, logoDataUri } from './files';
+import { invalidReason } from './invalid';
 import { isoDay } from './model';
 import { fileName, pdfHtml, shareTitle } from './pdf';
 import { pdfFile, shareFile } from './share';
@@ -50,6 +51,8 @@ async function sendOne(docId: number): Promise<Outcome> {
   const data = getState().data;
   const doc = data.docs.find(d => d.id === docId);
   if (!doc) return { result: 'failed', message: 'This document is gone.' };
+  const red = invalidReason(docId);
+  if (red) return { result: 'failed', message: red };
   if (data.items.some(i => i.docId === docId && i.review)) {
     return { result: 'failed', message: 'A line on this document lost its price or quantity in a damaged file. Check the marked lines, then send it.' };
   }
@@ -99,6 +102,8 @@ async function sendOne(docId: number): Promise<Outcome> {
 }
 
 export async function sendBackup(): Promise<Outcome> {
+  const red = invalidReason();
+  if (red) return { result: 'failed', message: red };
   try {
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save your latest changes, so no backup was made. Free up some space and try again.' };
     // A backup is only shared when it is whole: the counted free sends were read, and the logo file is there.
@@ -120,6 +125,8 @@ export async function sendBackup(): Promise<Outcome> {
 }
 
 export async function sendCsv(): Promise<Outcome> {
+  const red = invalidReason();
+  if (red) return { result: 'failed', message: red };
   try {
     // Like the PDF and the backup: never hand over a spreadsheet of changes the phone could not save.
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save your latest changes, so no spreadsheet was made. Free up some space and try again.' };

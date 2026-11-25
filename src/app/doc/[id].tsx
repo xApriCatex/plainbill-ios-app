@@ -7,7 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { oncePerBurst } from '@/lib/burst';
 import { decimalMark, decimalsNote, editText, format, FULL_RATE, lineTotal, parseCents, parseMilli, parseRate, plainCents, plainMilli, plainRate } from '@/lib/money';
-import { docTotals, itemsOf, overdue, shownClient, statusWord, type Item } from '@/lib/model';
+import { clearInvalid, invalidReason, markInvalid } from '@/lib/invalid';
+import { docTotals, itemsOf, openedIn, overdue, shownClient, statusWord, type Item } from '@/lib/model';
 import { dueFrom, suggestions } from '@/lib/ops';
 import { sendPdf, sentThisSession } from '@/lib/send';
 import * as store from '@/lib/store';
@@ -45,30 +46,25 @@ export default function DocScreen() {
   const id = Number(params.id);
   const fresh = params.fresh === '1';
 
-  const doc = useStore(s => s.data.docs.find(d => d.id === id));
+  // The book this screen was opened in: after a restore its document counts as gone (rule 43cj).
+  const era = useRef(openedIn(params, getState().era));
+  const doc = useStore(s => (s.era === era.current ? s.data.docs.find(d => d.id === id) : undefined));
   const allItems = useStore(s => s.data.items);
   const clients = useStore(s => s.data.clients);
   const businessName = useStore(s => s.data.business.name);
   const today = useStore(s => s.today);
   const lines = useMemo(() => itemsOf(allItems, id), [allItems, id]);
 
-  const [bad, setBad] = useState<ReadonlySet<string>>(new Set());
-  const markBad = useCallback((key: string, isBad: boolean) => {
-    setBad(prev => {
-      if (prev.has(key) === isBad) return prev;
-      const next = new Set(prev);
-      if (isBad) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-  }, []);
+  // Fields shown in red block every action that uses their saved value, here and in the More menu (rule 43df).
+  const [owner] = useState(() => ({}));
+  const markBad = useCallback((key: string, isBad: boolean) => markInvalid(id, owner, key, isBad), [id, owner]);
+  useEffect(() => () => clearInvalid(owner), [owner]);
   const [focusLine, setFocusLine] = useState<number | null>(null);
   const [typed, setTyped] = useState('');
   const [sending, setSending] = useState(false);
 
   // Thrown away on leaving only if it was new, never touched, its PDF never left the phone, and no restore came between.
   const touched = useRef(false);
-  const era = useRef(getState().era);
   useEffect(
     () => () => {
       if (fresh && !touched.current && !sentThisSession.has(id) && getState().era === era.current) store.dropIfEmpty(id);
@@ -96,9 +92,10 @@ export default function DocScreen() {
   const from = doc.fromEstimateId != null ? getState().data.docs.find(d => d.id === doc.fromEstimateId) : undefined;
 
   const send = async () => {
-    if (bad.size) {
+    const red = invalidReason(id);
+    if (red) {
       haptic.no();
-      notify('Fix the fields marked in red first.');
+      notify(red);
       return;
     }
     setSending(true);

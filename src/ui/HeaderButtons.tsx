@@ -4,7 +4,8 @@
 import { useRouter } from 'expo-router';
 import { Platform, Pressable, StyleSheet, Text } from 'react-native';
 
-import type { Status } from '@/lib/model';
+import { invalidReason } from '@/lib/invalid';
+import { docLink, type Status } from '@/lib/model';
 import * as ops from '@/lib/ops';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
@@ -52,19 +53,28 @@ export function DocMenu({ id }: { id: number }) {
     const i = await choose(options, options.length - 1);
     if (i < 0) return;
     const pick = options[i];
+    // Marking it sent or paid, turning it into an invoice and copying it all use the saved values: a field still
+    // shown in red stops them, with the reason (rule 43df). Mark draft, Open and Delete do not.
+    const usesValues = (i < statuses.length && statuses[i] !== 'DRAFT') || pick === 'Turn into invoice' || pick === 'Duplicate';
+    const red = usesValues ? invalidReason(id) : null;
+    if (red) {
+      haptic.no();
+      notify(red);
+      return;
+    }
     if (i < statuses.length) {
       store.setStatus(id, statuses[i]);
       haptic.decide();
     } else if (pick === 'Turn into invoice') {
       const next = store.convertToInvoice(id);
-      if (next != null) router.replace({ pathname: '/doc/[id]', params: { id: String(next) } });
+      if (next != null) router.replace({ pathname: '/doc/[id]', params: docLink(next, store.getState().era) });
       else if (!store.numbersLeft('INV')) notify('No numbers left', store.NUMBERS_FULL);
     } else if (made && pick === `Open ${made.number}`) {
-      router.push({ pathname: '/doc/[id]', params: { id: String(made.id) } });
+      router.push({ pathname: '/doc/[id]', params: docLink(made.id, store.getState().era) });
     } else if (pick === 'Duplicate') {
       const next = store.duplicate(id);
       const kind = store.getState().data.docs.find(d => d.id === id)?.kind;
-      if (next != null) router.replace({ pathname: '/doc/[id]', params: { id: String(next) } });
+      if (next != null) router.replace({ pathname: '/doc/[id]', params: docLink(next, store.getState().era) });
       else if (kind && !store.numbersLeft(kind)) notify('No numbers left', store.NUMBERS_FULL);
     } else if (pick === 'Delete') {
       // Asked about the document as it is now, and deleted only if it is still that way when the answer comes.

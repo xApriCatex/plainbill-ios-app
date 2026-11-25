@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { oncePerBurst } from '@/lib/burst';
 import { format } from '@/lib/money';
-import { docTotals, overdue, shownClient, showDay, statusWord, linesByDoc, type Kind } from '@/lib/model';
+import { docLink, docTotals, overdue, shownClient, showDay, statusWord, linesByDoc, type Kind } from '@/lib/model';
 import { repairNote } from '@/lib/repair';
 import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import * as store from '@/lib/store';
@@ -58,7 +58,7 @@ export default function Home() {
   );
 
   const openDoc = (id: number, fresh = false) =>
-    router.push({ pathname: '/doc/[id]', params: fresh ? { id: String(id), fresh: '1' } : { id: String(id) } });
+    router.push({ pathname: '/doc/[id]', params: docLink(id, store.getState().era, fresh) });
 
   // A double tap makes one record (rule 40x).
   const create = () =>

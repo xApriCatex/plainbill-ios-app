@@ -207,3 +207,13 @@ export function statusWord(doc: Doc): string {
 export function overdue(doc: Doc, today: number): boolean {
   return doc.kind === 'INV' && doc.status === 'SENT' && doc.dueDay != null && doc.dueDay < today;
 }
+
+/** Rule 43cj: a document screen's link carries the book (the store's restore count) it was opened in, so a screen
+ *  left open under a restore shows its document as gone instead of quietly showing another one with the same id. */
+export const docLink = (id: number, era: number, fresh = false) => ({ id: String(id), era: String(era), ...(fresh ? { fresh: '1' } : {}) });
+
+/** The book a document screen was opened in; a link made without one counts as the current book [now]. */
+export function openedIn(params: unknown, now: number): number {
+  const e = (params as { era?: unknown } | undefined)?.era;
+  return typeof e === 'string' && /^\d+$/.test(e) ? Number(e) : now;
+}

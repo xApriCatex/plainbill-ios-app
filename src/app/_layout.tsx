@@ -4,11 +4,14 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
-import { title } from '@/lib/model';
+import { openedIn, title } from '@/lib/model';
 import { init, useStore } from '@/lib/store';
 import { startUnlock } from '@/lib/unlock';
 import { ClientDelete, DocMenu, HomeButtons } from '@/ui/HeaderButtons';
 import { useColors } from '@/ui/theme';
+
+// Rule 43dc: a screen that fails to draw shows a plain could-not-show screen with Try again.
+export { Crash as ErrorBoundary } from '@/ui/Crash';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -21,6 +24,7 @@ export default function Layout() {
   // Subscribed so the header buttons appear and disappear with the records (a restore or a delete).
   const docs = useStore(s => s.data.docs);
   const clients = useStore(s => s.data.clients);
+  const era = useStore(s => s.era);
 
   useEffect(() => {
     init().catch(() => {});
@@ -43,7 +47,8 @@ export default function Layout() {
           name="doc/[id]"
           options={({ route }) => {
             const id = idOf(route.params);
-            const d = docs.find(x => x.id === id);
+            // A screen opened before a restore shows its document as gone (rule 43cj), header included.
+            const d = openedIn(route.params, era) === era ? docs.find(x => x.id === id) : undefined;
             // No document, no button: a header button returning null still draws an empty glass circle on iOS 26.
             return { title: d ? `${title(d.kind)} ${d.number}` : '', headerRight: d ? () => <DocMenu id={id} /> : undefined };
           }}

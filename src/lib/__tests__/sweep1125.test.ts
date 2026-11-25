@@ -3,14 +3,9 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 
 import { _resetBursts, oncePerBurst } from '../burst';
-import * as model from '../model';
-import { emptyBusiness, type Data } from '../model';
+import { docLink, emptyBusiness, openedIn, type Data } from '../model';
 import * as ops from '../ops';
-import * as theme from '@/ui/theme';
-
-// Looked up when called, so the other tests here still run before these two exist.
-const docLink = (...a: [number, number, boolean?]) => (model as unknown as { docLink: (...x: unknown[]) => unknown }).docLink(...a);
-const openedIn = (p: unknown, era: number) => (model as unknown as { openedIn: (...x: unknown[]) => unknown }).openedIn(p, era);
+import { palettes } from '@/ui/theme';
 
 describe('43cm: times stay in order when the clock is set back', () => {
   afterEach(() => jest.restoreAllMocks());
@@ -96,15 +91,14 @@ describe('43da: every text colour reaches 4.5:1 on every background it sits on',
   };
   // A pressed button is drawn at 75% opacity over the page.
   const fade = (c: number[], under: number[], a = 0.75) => c.map((v, i) => Math.round(v * a + under[i] * (1 - a)));
-  const palettes = (theme as unknown as { palettes?: Record<string, Record<string, string>> }).palettes;
 
   it('the palettes are there to check', () => {
-    expect(Object.keys(palettes ?? {})).toEqual(['light', 'dark']);
+    expect(Object.keys(palettes)).toEqual(['light', 'dark']);
   });
 
-  for (const name of ['light', 'dark']) {
+  for (const name of ['light', 'dark'] as const) {
     it(`${name}: text, captions, paid, overdue and links on page, card, pressed row and banner; buttons at rest and pressed`, () => {
-      const p = palettes![name];
+      const p: Record<string, string> = palettes[name];
       const low: string[] = [];
       const check = (what: string, fg: number[], bg: number[]) => {
         const r = ratio(fg, bg);

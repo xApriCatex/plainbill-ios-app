@@ -50,9 +50,17 @@ export function isUnlimited() {
 // A copy that did not take is written again, with its first time, at the next check. Writes run one at a time.
 let unremembered: string | null = null;
 let writes: Promise<unknown> = Promise.resolve();
+// Rule 43cm: each answer is stamped after the newest one seen, so a clock set back can never make a refund look
+// older than the "owned" it replaces.
+let lastStamp = 0;
 function remember(v: '1' | '0') {
-  return write(`${v}:${Date.now()}`);
+  lastStamp = Math.max(Date.now(), lastStamp + 1);
+  return write(`${v}:${lastStamp}`);
 }
+const stampOf = (c: unknown) => {
+  const m = typeof c === 'string' ? /^[01]:(\d{1,15})$/.exec(c.trim()) : null;
+  return m ? Number(m[1]) : 0;
+};
 function write(entry: string) {
   unremembered = entry;
   const run = writes.then(async () => {
@@ -99,12 +107,29 @@ function notOwned(seen: number) {
 }
 
 const NO_STORE = "Couldn't reach the App Store. Check your connection and try again.";
+const ASK_TO_BUY = 'Waiting for approval. Unlimited unlocks as soon as the purchase is approved.';
+
+/** Rule 43cb: a purchase Apple has revoked (refunded, family sharing ended) or one still waiting never counts as owned,
+ *  in the purchase list and the live listener alike. */
+const counts = (p: { productId: string; revocationDateIOS?: number | null; purchaseState?: string }) =>
+  p.productId === SKU && p.revocationDateIOS == null && p.purchaseState !== 'pending';
+
+/** What the screen says about a failed or paused purchase: nothing for a cancel, plain words for Ask to Buy (a
+ *  waiting state that counts as a change, rule 43cc), the store's own words otherwise. */
+function failure(kit: typeof IAP, e: { code?: string; message?: string } | undefined): string | null {
+  if (e?.code === kit.ErrorCode.UserCancelled) return null;
+  if (e?.code === kit.ErrorCode.DeferredPayment || e?.code === kit.ErrorCode.Pending) {
+    changes++;
+    return ASK_TO_BUY;
+  }
+  return e?.message || NO_STORE;
+}
 
 /** Asks StoreKit whether this Apple account owns Unlimited. True/false, or null when StoreKit could not answer. */
 async function owns(): Promise<boolean | null> {
   if (!iap) return null;
   try {
-    const owned = (await iap.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true })).filter(p => p.productId === SKU);
+    const owned = (await iap.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true })).filter(p => counts(p));
     // A purchase whose finish failed earlier is finished here; finishing one twice is harmless.
     for (const p of owned) void iap.finishTransaction({ purchase: p, isConsumable: false }).catch(() => undefined);
     return owned.length > 0;
@@ -145,15 +170,13 @@ function listen(kit: typeof IAP): boolean {
   let bought: { remove(): void } | undefined;
   try {
     bought = kit.purchaseUpdatedListener(async p => {
-      if (p.productId !== SKU) return;
+      if (!counts(p)) return;
       grant();
       try {
         await kit.finishTransaction({ purchase: p, isConsumable: false });
       } catch {}
     });
-    kit.purchaseErrorListener(e =>
-      set({ busy: false, error: e.code === kit.ErrorCode.UserCancelled ? null : e.message || NO_STORE }),
-    );
+    kit.purchaseErrorListener(e => set({ busy: false, error: failure(kit, e) }));
   } catch {
     try {
       bought?.remove();
@@ -200,6 +223,7 @@ export async function startUnlock() {
   // The remembered answer only fills the gap before the first check; anything newer wins. Of the two copies the one
   // written last counts: StoreKit's own answer follows and corrects it.
   const [kept, file] = await Promise.all([readSecret(CACHE_KEY).catch(() => undefined), readText(CACHE_FILE).catch(() => null)]);
+  lastStamp = Math.max(lastStamp, stampOf(kept), stampOf(file));
   if (newestCopy(kept, file) === '1' && seen === changes) set({ status: 'owned' });
   await refresh();
   await loadPrice();
@@ -243,10 +267,7 @@ export async function buy() {
     await iap.requestPurchase({ request: { apple: { sku: SKU } }, type: 'in-app' });
   } catch (e) {
     // Usually also reported by purchaseErrorListener; handled here too so a failure is never silent.
-    const err = e as { code?: string; message?: string };
-    if (state.status !== 'owned') {
-      set({ busy: false, error: err?.code === iap.ErrorCode.UserCancelled ? null : err?.message || NO_STORE });
-    }
+    if (state.status !== 'owned') set({ busy: false, error: failure(iap, e as { code?: string; message?: string }) });
   }
 }
 

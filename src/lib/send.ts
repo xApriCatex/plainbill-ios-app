@@ -36,7 +36,9 @@ export const sentThisSession = new Set<number>();
 let queue: Promise<unknown> = Promise.resolve();
 
 export function sendPdf(docId: number): Promise<Outcome> {
-  const run = queue.then(() => sendOne(docId));
+  // The book this tap was made on: a restore before this send's turn comes (ids start again in another book) stops it.
+  const era = getState().era;
+  const run = queue.then(() => sendOne(docId, era));
   queue = run.catch(() => undefined);
   return run;
 }
@@ -46,8 +48,9 @@ function share(uri: string, name: string, title: string): Promise<boolean> {
   return AppState.currentState === 'active' ? shareFile(uri, name, title) : Promise.resolve(false);
 }
 
-async function sendOne(docId: number): Promise<Outcome> {
+async function sendOne(docId: number, tappedEra: number): Promise<Outcome> {
   await reloadSentIfNeeded();
+  if (getState().era !== tappedEra) return { result: 'failed', message: 'Your data was replaced by a restore, so nothing was sent. Open the document and send it again.' };
   const data = getState().data;
   const doc = data.docs.find(d => d.id === docId);
   if (!doc) return { result: 'failed', message: 'This document is gone.' };

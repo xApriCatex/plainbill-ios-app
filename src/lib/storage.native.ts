@@ -69,8 +69,32 @@ export async function writeText(name: string, text: string): Promise<void> {
   if (old.exists) old.delete();
 }
 
+// A keychain call that never answers (the phone locked mid-call, say) counts as a failed one after this long, so it
+// can never hold the start screen, a restore or a send (the callers treat "could not read" and "not saved" already).
+const KEYCHAIN_MS = 6000;
+function limited<T>(p: Promise<T>, fallback: T): Promise<T> {
+  return new Promise<T>(res => {
+    const t = setTimeout(() => res(fallback), KEYCHAIN_MS);
+    (t as { unref?: () => void }).unref?.();
+    p.then(
+      v => {
+        clearTimeout(t);
+        res(v);
+      },
+      () => {
+        clearTimeout(t);
+        res(fallback);
+      },
+    );
+  });
+}
+
 /** The keychain value, null when there is none, or undefined when the keychain could not be read (after retries). */
-export async function readSecret(key: string): Promise<string | null | undefined> {
+export function readSecret(key: string): Promise<string | null | undefined> {
+  return limited(readSecretTries(key), undefined);
+}
+
+async function readSecretTries(key: string): Promise<string | null | undefined> {
   for (let i = 0; i < 3; i++) {
     try {
       return await SecureStore.getItemAsync(key);
@@ -82,7 +106,11 @@ export async function readSecret(key: string): Promise<string | null | undefined
 }
 
 /** True once the keychain has it. */
-export async function writeSecret(key: string, value: string): Promise<boolean> {
+export function writeSecret(key: string, value: string): Promise<boolean> {
+  return limited(writeSecretTries(key, value), false);
+}
+
+async function writeSecretTries(key: string, value: string): Promise<boolean> {
   for (let i = 0; i < 3; i++) {
     try {
       await SecureStore.setItemAsync(key, value);

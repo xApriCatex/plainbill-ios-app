@@ -154,7 +154,7 @@ function wholePng(b: Bytes): boolean {
   while (i + 12 <= b.length) {
     const len = u32(b, i);
     if (i + 12 + len > b.length) return false;
-    if (tag(b, i + 4, 'IDAT')) data = true;
+    if (tag(b, i + 4, 'IDAT') && len > 0) data = true; // an empty IDAT holds no picture
     if (tag(b, i + 4, 'IEND')) return len === 0 && data;
     i += 12 + len;
   }

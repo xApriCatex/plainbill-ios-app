@@ -13,8 +13,12 @@ const mockFiles: Record<string, string> = {};
 let mockWriteFails = false;
 let mockReadFails = false;
 
+/** When set, every keychain read waits on it; a file of this name never answers. */
+let mockSecretGate: Promise<string | null> | null = null;
+let mockHangFile: string | null = null;
 jest.mock('../storage', () => ({
   readText: async (n: string) => {
+    if (mockHangFile === n) return new Promise<never>(() => {});
     if (mockReadFails) throw new Error('busy');
     return n in mockFiles ? mockFiles[n] : null;
   },
@@ -22,7 +26,7 @@ jest.mock('../storage', () => ({
     if (mockWriteFails) throw new Error('full');
     mockFiles[n] = t;
   },
-  readSecret: async (k: string) => (mockSecretReads === 'broken' ? undefined : (mockSecrets[k] ?? null)),
+  readSecret: async (k: string) => (mockSecretGate ? mockSecretGate : mockSecretReads === 'broken' ? undefined : (mockSecrets[k] ?? null)),
   writeSecret: async (k: string, v: string) => {
     if (mockSecretWrites === 'broken') return false;
     mockSecrets[k] = v;
@@ -465,6 +469,8 @@ describe('the file on the phone', () => {
         }
         async text() {
           if (disk[this.name]?.unreadable) throw new Error('unreadable');
+          // As iOS words it for a file that is not there.
+          if (!(this.name in disk)) throw new Error(`The file “${this.name}” couldn’t be opened because there is no such file.`);
           return disk[this.name].text as string;
         }
         create() {
@@ -489,7 +495,12 @@ describe('the file on the phone', () => {
           this.name = to.name;
         }
       }
-      return { File, Paths: { document: 'doc' } };
+      class Directory {
+        list() {
+          return Object.keys(disk).map(name => ({ name }));
+        }
+      }
+      return { File, Directory, Paths: { document: 'doc' } };
     });
     jest.doMock('expo-secure-store', () => ({ getItemAsync: async () => null, setItemAsync: async () => {} }));
     return jest.requireActual('../storage.native') as typeof import('../storage.native');
@@ -1180,6 +1191,65 @@ describe('43cb-43cm: revoked purchases, Ask to Buy, clock set back', () => {
 });
 
 // Stryker survivors in unlock.native.ts (B3): each test below fails on a mutant that used to live.
+// ---------- Codex's read of 1.0.2 (2026-11-28); before the tests that unlink the store module ----------
+describe('Codex 1.0.2: sends, the unlock start and the price', () => {
+  afterEach(() => {
+    mockSecretGate = null;
+    mockHangFile = null;
+  });
+
+  it('C3: a send tapped before a restore never shares the restored book, even when an id matches', async () => {
+    clear(mockSecrets);
+    mockShared = true;
+    mockSecretReads = 'broken'; // the count is unread at start, so the send asks the keychain again first
+    const store = freshStore();
+    const send = require('../send') as typeof import('../send');
+    await store.init();
+    mockSecretReads = 'ok';
+    const a = store.createDoc('INV');
+    const line = store.getState().data.items.find(i => i.docId === a)!.id;
+    store.editItem(line, { description: 'Other client', unitCents: 100 });
+    const backup = require('../backup').exportBackup(store.getState().data, null);
+    store.editItem(line, { description: 'Mine' });
+    let answer!: (v: string | null) => void;
+    mockSecretGate = new Promise(r => (answer = r));
+    const sending = send.sendPdf(a);
+    await tick();
+    mockSecretGate = null;
+    await store.restore(store.readBackupText(backup));
+    answer('[]');
+    const out = await sending;
+    expect(out.result).toBe('failed');
+    expect(mockShares).toBe(0);
+  });
+
+  it('C5: a keychain and flag file that never answer still let the StoreKit check run', async () => {
+    const { u } = freshUnlock('1:5');
+    mockSecretGate = new Promise(() => {});
+    mockHangFile = 'unlimited.flag';
+    kit.owned = true;
+    const done = await Promise.race([u.startUnlock().then(() => true), new Promise(r => setTimeout(() => r(false), 8000))]);
+    expect(done).toBe(true);
+    expect(kit.n!.asked.length).toBeGreaterThan(0);
+    expect(u.isUnlimited()).toBe(true);
+  });
+
+  it('C8: the App Store answering with no product takes the old price and Buy away', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    expect(u._state()).toMatchObject({ price: '$4.99', product: 'ready' });
+    kit.products = [];
+    await u.loadPrice();
+    expect(u._state()).toMatchObject({ price: null, product: 'failed' });
+    // A store that cannot be reached at all still keeps the price already known.
+    kit.products = undefined;
+    await u.loadPrice();
+    kit.products = 'throws';
+    await u.loadPrice();
+    expect(u._state()).toMatchObject({ price: '$4.99', product: 'ready' });
+  });
+});
+
 describe('Unlimited on the phone: the details the screen reads', () => {
   const NO_STORE = "Couldn't reach the App Store. Check your connection and try again.";
   const buys = () => kit.calls.filter(c => c[0] === 'requestPurchase').length;

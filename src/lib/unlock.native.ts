@@ -215,6 +215,24 @@ function connect(): Promise<boolean> {
   return connecting;
 }
 
+/** [p]'s answer, or [fallback] when it fails or has not answered within [ms]. */
+function soon<T, F>(p: Promise<T>, fallback: F, ms = 3000): Promise<T | F> {
+  return new Promise<T | F>(res => {
+    const t = setTimeout(() => res(fallback), ms);
+    (t as { unref?: () => void }).unref?.();
+    p.then(
+      v => {
+        clearTimeout(t);
+        res(v);
+      },
+      () => {
+        clearTimeout(t);
+        res(fallback);
+      },
+    );
+  });
+}
+
 let startedOnce = false;
 export async function startUnlock() {
   if (startedOnce) return;
@@ -222,7 +240,8 @@ export async function startUnlock() {
   const seen = changes;
   // The remembered answer only fills the gap before the first check; anything newer wins. Of the two copies the one
   // written last counts: StoreKit's own answer follows and corrects it.
-  const [kept, file] = await Promise.all([readSecret(CACHE_KEY).catch(() => undefined), readText(CACHE_FILE).catch(() => null)]);
+  // Each copy gets a short time to answer: one that never does is skipped, so the StoreKit check always starts.
+  const [kept, file] = await Promise.all([soon(readSecret(CACHE_KEY), undefined), soon(readText(CACHE_FILE), null)]);
   lastStamp = Math.max(lastStamp, stampOf(kept), stampOf(file));
   if (newestCopy(kept, file) === '1' && seen === changes) set({ status: 'owned' });
   await refresh();
@@ -242,7 +261,11 @@ export async function loadPrice() {
   try {
     const found = ((await iap.fetchProducts({ skus: [SKU], type: 'in-app' })) ?? []) as { id: string; displayPrice: string }[];
     const p = found.find(f => f.id === SKU);
-    if (!p) return failed();
+    // The store answered without the product (taken off sale, say): the old price goes with Buy, never kept on show.
+    if (!p) {
+      if (ask === priceAsks) set({ price: null, product: 'failed' });
+      return;
+    }
     if (ask === priceAsks) set({ price: p.displayPrice, product: 'ready' });
   } catch {
     failed();

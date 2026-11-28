@@ -33,11 +33,16 @@ name: Unlimited sheet and a backup
     visible: "Back up"
     timeout: 15000
 - tapOn: "Back up"
+# The share sheet's top row also has a small picture VoiceOver calls "copy"; tapping it closes the sheet unsent
+# (run 46111304841). The robot matches words ignoring case; (?-i) makes it the capitalised Copy row only.
 - extendedWaitUntil:
-    visible: "Copy"
+    visible:
+      text: "(?-i)Copy"
     timeout: 30000
+- waitForAnimationToEnd
 - takeScreenshot: 13-backup-share
-- tapOn: "Copy"
+- tapOn:
+    text: "(?-i)Copy"
 - runFlow:
     when:
       visible: "Not Now"

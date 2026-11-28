@@ -14,11 +14,16 @@ name: Sending the PDF marks the invoice sent
     visible: "Send PDF"
     timeout: 15000
 - tapOn: "Send PDF"
+# The share sheet's top row also has a small picture VoiceOver calls "copy"; tapping it closes the sheet unsent
+# (run 46111304841). The robot matches words ignoring case; (?-i) makes it the capitalised Copy row only.
 - extendedWaitUntil:
-    visible: "Copy"
+    visible:
+      text: "(?-i)Copy"
     timeout: 30000
+- waitForAnimationToEnd
 - takeScreenshot: 07-share-sheet
-- tapOn: "Copy"
+- tapOn:
+    text: "(?-i)Copy"
 # Apple may ask for a rating after a send; a person can say Not Now.
 - runFlow:
     when:

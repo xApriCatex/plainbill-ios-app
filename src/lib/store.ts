@@ -140,13 +140,33 @@ function commit(data: Data) {
 // ---- start-up ----
 let started = false;
 
+/** Rule 43fa: a read at start-up that never answers (a phone still locked after a restart) must not hold the splash.
+ *  Past the limit it counts as a failed read: the book opens locked with Try again, never as "nothing saved". */
+export const START_READ_MS = 8000;
+export function within<T>(p: Promise<T>, ms = START_READ_MS): Promise<T> {
+  return new Promise<T>((res, rej) => {
+    const t = setTimeout(() => rej(new Error('no answer')), ms);
+    (t as { unref?: () => void }).unref?.();
+    p.then(
+      v => {
+        clearTimeout(t);
+        res(v);
+      },
+      e => {
+        clearTimeout(t);
+        rej(e);
+      },
+    );
+  });
+}
+
 /** Reads the book from the phone. A file that cannot be read locks saving (never "treat as empty"); the person can
  *  try again from the warning (retryLoad). A restore that lands meanwhile wins: its book is not replaced. */
 async function loadBook() {
   const era = state.era;
   let raw: string | null = null;
   try {
-    raw = await readText(DATA_FILE);
+    raw = await within(readText(DATA_FILE));
   } catch {
     if (era === state.era) set({ loadFailed: true });
     return;
@@ -220,7 +240,7 @@ export async function init() {
   // The copy kept aside from a repaired file keeps its logo too.
   if (!state.loadFailed) {
     try {
-      const aside = await readText(DAMAGED_COPY);
+      const aside = await within(readText(DAMAGED_COPY));
       const keep = [state.data.business.logo, ...(aside?.match(/logo-\d+\.[a-z0-9]+/gi) ?? [])];
       clearOldLogos(keep.filter((n): n is string => !!n));
     } catch {
@@ -375,7 +395,8 @@ async function writeSent() {
 }
 
 async function readSent() {
-  const raw = await readSecret(SENT_KEY);
+  // A keychain that never answers counts as unread (asked again before a send), never as an empty list.
+  const raw = await within(readSecret(SENT_KEY)).catch(() => undefined);
   sentUnread = raw === undefined;
   if (sentUnread) return;
   // Sends counted while the keychain was unreadable, and the copy in the book's own file, are kept alongside what it

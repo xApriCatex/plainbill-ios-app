@@ -14,12 +14,17 @@ name: A refused save says so
 - extendedWaitUntil:
     visible: "From estimate EST-0001"
     timeout: 15000
+# The label above the box carries the same words, so a tap by words lands on the label and the typing goes nowhere
+# (run 46115088185): the box is found by its id, and the typed words are read back (APP-CHECKLIST 43fp).
 - scrollUntilVisible:
-    element: "Notes \\(payment details, thanks\\)"
+    element:
+      id: "notes"
     direction: DOWN
     timeout: 20000
-- tapOn: "Notes \\(payment details, thanks\\)"
+- tapOn:
+    id: "notes"
 - inputText: "Quillfern by transfer"
+- assertVisible: "Quillfern by transfer"
 # Maestro's hideKeyboard is unreliable (run 46108977531): a tap on the plain warning text in the scrolling page puts
 # the keyboard away, as a person would.
 - scrollUntilVisible:

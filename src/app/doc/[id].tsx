@@ -273,6 +273,7 @@ export default function DocScreen() {
         <Field
           label={inv ? 'Notes (payment details, thanks)' : 'Notes'}
           multiline
+          testID="notes"
           value={doc.notes}
           onChange={s => {
             touch();

@@ -20,11 +20,13 @@ name: A refused save says so
     timeout: 20000
 - tapOn: "Notes \\(payment details, thanks\\)"
 - inputText: "Quillfern by transfer"
-- hideKeyboard
+# Maestro's hideKeyboard is unreliable (run 46108977531): a tap on the plain warning text in the scrolling page puts
+# the keyboard away, as a person would.
 - scrollUntilVisible:
     element: "Changes are NOT being saved: the phone could not write them\\..*"
     direction: DOWN
     timeout: 20000
+- tapOn: "Changes are NOT being saved: the phone could not write them\\..*"
 - assertVisible: "Try again"
 - assertNotVisible: "Saved as you type\\. Works offline\\."
 - takeScreenshot: 14a-save-refused

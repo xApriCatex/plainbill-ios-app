@@ -34,7 +34,13 @@ name: An estimate turned into an invoice
     timeout: 10000
 - takeScreenshot: 09-line-offer
 - tapOn: "Use Rewire kitchen, \\$125\\.00"
-- hideKeyboard
+# The number pad has no return key and Maestro's hideKeyboard is unreliable on it (run 46108977531): a tap on a plain
+# label in the scrolling page puts the keyboard away, as a person would.
+- scrollUntilVisible:
+    element: "Subtotal"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "Subtotal"
 - extendedWaitUntil:
     visible: "\\$125\\.00"
     timeout: 10000

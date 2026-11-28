@@ -6,8 +6,9 @@ name: Delete an invoice, then Keep it
 - launchApp:
     stopApp: false
 - runFlow: ../common/cancel-apple.yaml
+# The editor is still scrolled down from 04b and 04c (run 46123064258): the fixed title says which invoice is open.
 - extendedWaitUntil:
-    visible: "From estimate EST-0001"
+    visible: "Invoice INV-0002"
     timeout: 30000
 - tapOn: "More"
 - extendedWaitUntil:
@@ -24,6 +25,11 @@ name: Delete an invoice, then Keep it
     notVisible: "Delete INV-0002\\?"
     timeout: 10000
 # Still on the invoice, not sent back to the list.
+- assertVisible: "Invoice INV-0002"
+- scrollUntilVisible:
+    element: "From estimate EST-0001"
+    direction: UP
+    timeout: 20000
 - assertVisible: "From estimate EST-0001"
 - assertVisible: "Client, Mrs Patel"
 - takeScreenshot: 14c-delete-kept

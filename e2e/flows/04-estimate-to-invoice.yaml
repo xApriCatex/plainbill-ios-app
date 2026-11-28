@@ -15,7 +15,8 @@ name: An estimate turned into an invoice
     timeout: 15000
 - tapOn: "New estimate"
 - extendedWaitUntil:
-    visible: "Prepared for"
+    # The heading inside the client button is read as part of its one VoiceOver label, so the button is the sign.
+    visible: "Choose a client"
     timeout: 15000
 - tapOn: "Choose a client"
 - extendedWaitUntil:

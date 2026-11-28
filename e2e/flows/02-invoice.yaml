@@ -11,7 +11,8 @@ name: A new invoice with a new client
     timeout: 60000
 - tapOn: "New invoice"
 - extendedWaitUntil:
-    visible: "Bill to"
+    # The heading inside the client button is read as part of its one VoiceOver label, so the button is the sign.
+    visible: "Choose a client"
     timeout: 15000
 - assertVisible: "Draft"
 - takeScreenshot: 03-new-invoice

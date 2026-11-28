@@ -7,6 +7,7 @@ import {
   MAX_DAY,
   MAX_NO,
   MIN_DAY,
+  roundingOf,
   shownClient,
   type Business,
   type Client,
@@ -72,6 +73,7 @@ export function exportBackup(data: Data, logo: string | null, now = Date.now(), 
       snapEmail: d.snapEmail,
       snapPhone: d.snapPhone,
       snapAddress: d.snapAddress,
+      ...(d.centRound ? { centRound: true } : {}),
     })),
     items: data.items.map(i => ({
       id: i.id,
@@ -313,6 +315,8 @@ function parse(o: Obj, phoneCurrency: string): Contents {
       snapEmail: str(d, 'snapEmail'),
       snapPhone: str(d, 'snapPhone'),
       snapAddress: str(d, 'snapAddress'),
+      // Saved by 1.0.1 (basis points only) or marked so: amounts stay rounded to the cent, as issued (see Doc.centRound).
+      ...(d.centRound === true || (d.taxRate === undefined && d.taxBp !== undefined) ? { centRound: true as const } : {}),
     };
   });
   const items: Item[] = arr(o, 'items').map(i => ({
@@ -404,7 +408,7 @@ export function csv(data: Data): string {
   const rows = [...data.docs]
     .sort((a, b) => a.kind.localeCompare(b.kind) || a.issueDay - b.issueDay || a.id - b.id)
     .map(d => {
-      const t = totals(byDoc.get(d.id) ?? [], d.discountRate, d.taxRate, d.currency);
+      const t = totals(byDoc.get(d.id) ?? [], d.discountRate, d.taxRate, roundingOf(d));
       return [
         d.kind === 'EST' ? Est : 'Invoice',
         d.number,

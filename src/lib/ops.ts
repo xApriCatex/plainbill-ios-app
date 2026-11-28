@@ -141,6 +141,8 @@ export function duplicate(data: Data, docId: number, today: number, now = Date.n
     fromEstimateId: null,
     updatedAt: after(data, now),
     currency: billable(src.currency, c.data),
+    // New work: rounded the way new work is, never the cent rounding a 1.0.1 original keeps.
+    centRound: undefined,
   };
   const copied = copyItems(data.items, src.id, id, id + 1);
   return { id, data: { ...c.data, docs: [...data.docs, copy], items: [...data.items, ...copied], lastId: id + copied.length } };

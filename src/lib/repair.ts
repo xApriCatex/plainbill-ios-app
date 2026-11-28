@@ -3,7 +3,7 @@
 // says how many were touched. The untouched original is kept beside the data file first (see store.init).
 // The app always writes every field, so a field that is missing is damage too: it is filled with a safe value AND
 // counted, never filled quietly. A line that lost its price or quantity is marked for review instead of reading 0.
-import { canBillIn, FULL_RATE, MAX_CENTS, MAX_MILLI, MAX_RATE, rateFromBp } from './money';
+import { canBillIn, FULL_RATE, MAX_CENTS, MAX_MILLI, MAX_RATE, rateFromBp, stepOf } from './money';
 import { emptyBusiness, MAX_DAY, MAX_NO, MIN_DAY, type Business, type Client, type Data, type Doc, type Item, type Review } from './model';
 
 type Obj = Record<string, unknown>;
@@ -117,6 +117,10 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
       clientId = null;
     }
     const cur = text(d, 'currency', business.currency);
+    // Saved by 1.0.1 (rates in basis points only) or already marked: amounts stay rounded to the cent, as issued.
+    // Only currencies without cents round differently, so only they are marked.
+    const fromOld = d.centRound === true || (d.taxRate === undefined && d.taxBp !== undefined);
+    const centRound = fromOld && code(cur) && stepOf(cur) > 1n;
     docs.push({
       id: d.id,
       kind: d.kind,
@@ -135,6 +139,7 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
       snapEmail: text(d, 'snapEmail'),
       snapPhone: text(d, 'snapPhone'),
       snapAddress: text(d, 'snapAddress'),
+      ...(centRound ? { centRound: true as const } : {}),
     });
     done();
   }

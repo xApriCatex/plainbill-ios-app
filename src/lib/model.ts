@@ -43,7 +43,15 @@ export type Doc = {
   snapEmail: string;
   snapPhone: string;
   snapAddress: string;
+  /** Saved by 1.0.1, which rounded every amount to the cent (1.0.2 rounds to the currency's smallest coin, whole yen).
+   *  Kept so an update never changes the amount on an invoice already issued; a copy made as new work drops it. */
+  centRound?: true;
 };
+
+/** The currency its amounts are rounded in: none (to the cent) for a document 1.0.1 saved. */
+export function roundingOf(d: Pick<Doc, 'currency' | 'centRound'>): string | undefined {
+  return d.centRound ? undefined : d.currency;
+}
 
 export type Review = true | 'price' | 'qty';
 
@@ -166,7 +174,7 @@ export function linesByDoc(items: readonly Item[]): Map<number, Item[]> {
 }
 
 export function docTotals(doc: Doc, items: readonly Item[]): Totals {
-  return totals(itemsOf(items, doc.id), doc.discountRate, doc.taxRate, doc.currency);
+  return totals(itemsOf(items, doc.id), doc.discountRate, doc.taxRate, roundingOf(doc));
 }
 
 /** A line that says nothing: no words and no price. Left off the PDF. */

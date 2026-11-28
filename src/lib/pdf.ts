@@ -1,7 +1,7 @@
 // The invoice or estimate as an HTML page for expo-print, laid out like Android Plainbill's PDF: A4, 48pt margins,
 // logo and business top left, title and numbers top right, the client, the lines, the totals, the notes.
 import { format, lineTotal, plainMilli, plainRate } from './money';
-import { blankLine, docTotals, itemsOf, shownClient, showDay, type Data, type Doc } from './model';
+import { blankLine, docTotals, itemsOf, roundingOf, shownClient, showDay, type Data, type Doc } from './model';
 import { Est, Tax, TaxId } from './words';
 
 export const PAGE = { width: 595, height: 842 }; // A4 in points
@@ -50,7 +50,7 @@ export function pdfHtml(data: Data, docId: number, logoUri: string | null, local
   <td class="desc">${text(i.description) || '&nbsp;'}</td>
   <td class="num">${esc(plainMilli(i.qtyMilli))}</td>
   <td class="num">${esc(money(i.unitCents))}</td>
-  <td class="num">${esc(money(lineTotal(i.qtyMilli, i.unitCents, doc.currency)))}</td>
+  <td class="num">${esc(money(lineTotal(i.qtyMilli, i.unitCents, roundingOf(doc))))}</td>
 </tr>`,
     )
     .join('\n');

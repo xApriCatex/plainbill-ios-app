@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { oncePerBurst } from '@/lib/burst';
 import { decimalMark, decimalsNote, editText, format, FULL_RATE, lineTotal, parseCents, parseMilli, parseRate, plainCents, plainMilli, plainRate } from '@/lib/money';
 import { clearInvalid, invalidReason, markInvalid } from '@/lib/invalid';
-import { docTotals, itemsOf, openedIn, overdue, shownClient, statusWord, type Item } from '@/lib/model';
+import { docTotals, itemsOf, openedIn, overdue, roundingOf, shownClient, statusWord, type Item } from '@/lib/model';
 import { dueFrom, suggestions } from '@/lib/ops';
 import { sendPdf, sentThisSession } from '@/lib/send';
 import * as store from '@/lib/store';
@@ -190,6 +190,7 @@ export default function DocScreen() {
             item={it}
             index={i}
             currency={doc.currency}
+            rounding={roundingOf(doc)}
             only={lines.length === 1}
             focused={focusLine === it.id}
             typed={focusLine === it.id ? typed : ''}
@@ -318,6 +319,7 @@ function LineRow({
   item,
   index,
   currency,
+  rounding,
   only,
   focused,
   typed,
@@ -332,6 +334,8 @@ function LineRow({
   item: Item;
   index: number;
   currency: string;
+  /** The currency the line is rounded in (none for a document 1.0.1 saved: see Doc.centRound). */
+  rounding: string | undefined;
   only: boolean;
   focused: boolean;
   typed: string;
@@ -413,7 +417,7 @@ function LineRow({
         <View style={[styles.amount, !one && { flexBasis: '100%', alignItems: 'flex-start' }]}>
           <Text style={[styles.small, { color: c.muted }]}>Amount</Text>
           <Text style={[styles.body, { color: c.text, fontVariant: ['tabular-nums'] }]} numberOfLines={one} adjustsFontSizeToFit={!!one}>
-            {format(lineTotal(item.qtyMilli, item.unitCents, currency), currency)}
+            {format(lineTotal(item.qtyMilli, item.unitCents, rounding), currency)}
           </Text>
         </View>
       </View>

@@ -1,8 +1,19 @@
 // On the phone: marks live in a file in the app's own documents folder; the daily count lives in the keychain.
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+const NOT_FOUND = /no such file|does not exist|ENOENT|Code=260\b|Code=4\b/i;
+
+/** Whether the documents folder lists the file; undefined when the folder itself cannot be listed. */
+function listed(name: string): boolean | undefined {
+  try {
+    return new Directory(Paths.document).list().some(x => x.name === name);
+  } catch {
+    return undefined;
+  }
+}
 
 /** One file's text, null when it is not there; a few tries before a read error is passed on. */
 async function readOne(name: string): Promise<string | null> {
@@ -12,12 +23,16 @@ async function readOne(name: string): Promise<string | null> {
       const f = new File(Paths.document, name);
       if (f.exists) return await f.text();
       // "exists" is also false for a file iOS will not let the app read (expo-file-system checks permission first).
-      // Reading it tells the two apart: a missing file is null, a refused read is an error, never "not there".
+      // Only a clear "not there" answer is null: the folder listing does not have it, or (when the folder cannot be
+      // listed) the error says the file does not exist. Any other failure (a refused read, a damaged or locked file,
+      // NSCocoaErrorDomain 257) is an error, so the older copy is never opened over the newer book.
       try {
         return await f.text();
       } catch (e) {
-        if (/permission/i.test(e instanceof Error ? e.message : String(e))) throw e;
-        return null;
+        const there = listed(name);
+        if (there === false) return null;
+        if (there === undefined && NOT_FOUND.test(e instanceof Error ? e.message : String(e))) return null;
+        throw e;
       }
     } catch (e) {
       failure = e;

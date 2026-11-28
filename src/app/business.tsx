@@ -176,7 +176,7 @@ export default function BusinessScreen() {
         multiline
         value={b.paymentNotes}
         onChange={paymentNotes => edit({ paymentNotes })}
-        note="Printed at the foot of every invoice."
+        note="Added to each new invoice, where you can change it. Invoices already made keep their own."
       />
 
       <Text style={[styles.section, { color: c.text }]}>New documents</Text>

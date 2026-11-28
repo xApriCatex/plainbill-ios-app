@@ -150,12 +150,13 @@ function wholePng(b: Bytes): boolean {
   const h = u32(b, 20);
   if (w < 1 || h < 1 || w > MAX_SIDE || h > MAX_SIDE) return false;
   let i = 8;
-  let data = false;
+  let data = 0;
   while (i + 12 <= b.length) {
     const len = u32(b, i);
     if (i + 12 + len > b.length) return false;
-    if (tag(b, i + 4, 'IDAT') && len > 0) data = true; // an empty IDAT holds no picture
-    if (tag(b, i + 4, 'IEND')) return len === 0 && data;
+    if (tag(b, i + 4, 'IDAT')) data += len;
+    // More than 8 bytes of image data: 8 is the whole zlib stream of nothing (no pixels at all).
+    if (tag(b, i + 4, 'IEND')) return len === 0 && data > 8;
     i += 12 + len;
   }
   return false;

@@ -4,7 +4,8 @@ import * as SecureStore from 'expo-secure-store';
 
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-const NOT_FOUND = /no such file|does not exist|ENOENT|Code=260\b|Code=4\b/i;
+// Not-found wording, or Apple's own not-found codes with their domain (a bare "Code=4" can be POSIX's interrupted call).
+const NOT_FOUND = /no such file|does not exist|ENOENT|NSCocoaErrorDomain Code=(?:4|260)\b|NSPOSIXErrorDomain Code=2\b/i;
 
 /** Whether the documents folder lists the file; undefined when the folder itself cannot be listed. */
 function listed(name: string): boolean | undefined {
@@ -72,9 +73,14 @@ export async function writeText(name: string, text: string): Promise<void> {
 // A keychain call that never answers (the phone locked mid-call, say) counts as a failed one after this long, so it
 // can never hold the start screen, a restore or a send (the callers treat "could not read" and "not saved" already).
 const KEYCHAIN_MS = 6000;
-function limited<T>(p: Promise<T>, fallback: T): Promise<T> {
+function limited<T>(work: (gaveUp: () => boolean) => Promise<T>, fallback: T): Promise<T> {
+  let late = false;
+  const p = work(() => late);
   return new Promise<T>(res => {
-    const t = setTimeout(() => res(fallback), KEYCHAIN_MS);
+    const t = setTimeout(() => {
+      late = true; // no further tries once the caller has been answered, so an old write never lands after a newer one
+      res(fallback);
+    }, KEYCHAIN_MS);
     (t as { unref?: () => void }).unref?.();
     p.then(
       v => {
@@ -91,11 +97,11 @@ function limited<T>(p: Promise<T>, fallback: T): Promise<T> {
 
 /** The keychain value, null when there is none, or undefined when the keychain could not be read (after retries). */
 export function readSecret(key: string): Promise<string | null | undefined> {
-  return limited(readSecretTries(key), undefined);
+  return limited(gaveUp => readSecretTries(key, gaveUp), undefined);
 }
 
-async function readSecretTries(key: string): Promise<string | null | undefined> {
-  for (let i = 0; i < 3; i++) {
+async function readSecretTries(key: string, gaveUp: () => boolean): Promise<string | null | undefined> {
+  for (let i = 0; i < 3 && !gaveUp(); i++) {
     try {
       return await SecureStore.getItemAsync(key);
     } catch {
@@ -107,11 +113,11 @@ async function readSecretTries(key: string): Promise<string | null | undefined> 
 
 /** True once the keychain has it. */
 export function writeSecret(key: string, value: string): Promise<boolean> {
-  return limited(writeSecretTries(key, value), false);
+  return limited(gaveUp => writeSecretTries(key, value, gaveUp), false);
 }
 
-async function writeSecretTries(key: string, value: string): Promise<boolean> {
-  for (let i = 0; i < 3; i++) {
+async function writeSecretTries(key: string, value: string, gaveUp: () => boolean): Promise<boolean> {
+  for (let i = 0; i < 3 && !gaveUp(); i++) {
     try {
       await SecureStore.setItemAsync(key, value);
       return true;

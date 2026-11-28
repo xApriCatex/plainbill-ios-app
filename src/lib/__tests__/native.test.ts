@@ -16,13 +16,21 @@ let mockReadFails = false;
 /** When set, every keychain read waits on it; a file of this name never answers. */
 let mockSecretGate: Promise<string | null> | null = null;
 let mockHangFile: string | null = null;
+let mockWriteGate: Promise<void> | null = null;
+/** When set, the flag file answers this after the given wait. */
+let mockLateFile: { text: string; ms: number } | null = null;
 jest.mock('../storage', () => ({
   readText: async (n: string) => {
     if (mockHangFile === n) return new Promise<never>(() => {});
+    if (mockLateFile && n === 'unlimited.flag') {
+      const { text, ms } = mockLateFile;
+      return new Promise<string>(r => setTimeout(() => r(text), ms));
+    }
     if (mockReadFails) throw new Error('busy');
     return n in mockFiles ? mockFiles[n] : null;
   },
   writeText: async (n: string, t: string) => {
+    if (mockWriteGate) await mockWriteGate;
     if (mockWriteFails) throw new Error('full');
     mockFiles[n] = t;
   },
@@ -1120,7 +1128,12 @@ describe('42b: the native calls really happen', () => {
         return { uri: 'cache/print-123.pdf' };
       },
     }));
+    // Keeps the rest of the files mock: a doMock outlives this test, and later sends need logoDataUri.
     jest.doMock('../files', () => ({
+      logoDataUri: async () => null,
+      logoBase64: async () => null,
+      cacheText: (n: string) => n,
+      clearOldShares: () => {},
       renameInCache: (uri: string, name: string) => {
         moved.push(`${uri} -> ${name}`);
         return `cache/${name}`;
@@ -1196,6 +1209,68 @@ describe('Codex 1.0.2: sends, the unlock start and the price', () => {
   afterEach(() => {
     mockSecretGate = null;
     mockHangFile = null;
+    mockWriteGate = null;
+    mockLateFile = null;
+    mockWriteFails = false;
+  });
+
+  it('C3b: a restore that fails while the send waits lets the send go on with the book it was tapped on', async () => {
+    clear(mockSecrets);
+    mockShared = true;
+    mockSecretReads = 'broken';
+    const store = freshStore();
+    const send = require('../send') as typeof import('../send');
+    await store.init();
+    mockSecretReads = 'ok';
+    const a = store.createDoc('INV');
+    store.editItem(store.getState().data.items.find(i => i.docId === a)!.id, { description: 'Work', unitCents: 100 });
+    await store.flush();
+    const backup = require('../backup').exportBackup(store.getState().data, null);
+    let answer!: (v: string | null) => void;
+    mockSecretGate = new Promise(r => (answer = r));
+    const sending = send.sendPdf(a);
+    await tick();
+    mockSecretGate = null;
+    let land!: () => void;
+    // The restore's save fails, once, after the keychain has answered.
+    mockWriteGate = new Promise((_r, rej) => (land = () => rej(new Error('full'))));
+    const restoring = store.restore(store.readBackupText(backup)).catch(() => 'failed');
+    await tick();
+    answer('[]'); // the keychain answers while the restore is still saving
+    await tick();
+    mockWriteGate = null;
+    land();
+    expect(await restoring).toBe('failed');
+    expect(await sending).toEqual({ result: 'sent' });
+    expect(mockShares).toBe(1);
+  });
+
+  it('C5b: a flag file that answers late with a newer refund locks again while StoreKit is unreachable', async () => {
+    const { u } = freshUnlock('1:100');
+    mockLateFile = { text: '0:101', ms: 3500 };
+    kit.connects = false;
+    await u.startUnlock();
+    expect(u.isUnlimited()).toBe(true); // the keychain copy fills the gap
+    await new Promise(r => setTimeout(r, 1000));
+    expect(u.isUnlimited()).toBe(false);
+  });
+
+  it('C8b: an older ask answered with no product still counts when the newest ask could not reach the store', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    expect(u._state().price).toBe('$4.99');
+    // The older ask's answer (no product) arrives only after the newer ask has failed to reach the store.
+    let answerOlder!: () => void;
+    kit.products = new Promise(r => (answerOlder = () => r([]))) as unknown as [];
+    const asked = kit.n!.fetch;
+    const older = u.loadPrice();
+    while (kit.n!.fetch === asked) await tick();
+    kit.products = 'throws';
+    await u.loadPrice();
+    expect(u._state().price).toBe('$4.99');
+    answerOlder();
+    await older;
+    expect(u._state()).toMatchObject({ price: null, product: 'failed' });
   });
 
   it('C3: a send tapped before a restore never shares the restored book, even when an id matches', async () => {

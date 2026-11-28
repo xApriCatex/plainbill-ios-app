@@ -9,7 +9,7 @@ import { invalidReason } from './invalid';
 import { isoDay } from './model';
 import { fileName, pdfHtml, shareTitle } from './pdf';
 import { pdfFile, shareFile } from './share';
-import { canSend, flush, forgetSend, getState, noteSend, reloadSentIfNeeded, sentKnown, setStatus } from './store';
+import { canSend, flush, forgetSend, getState, noteSend, reloadSentIfNeeded, restoreSettled, sentKnown, setStatus } from './store';
 import { isUnlimited } from './unlock';
 
 /** [unsaved]: the file left the phone, but what that changed (the invoice marked sent) could not be saved yet. */
@@ -50,6 +50,7 @@ function share(uri: string, name: string, title: string): Promise<boolean> {
 
 async function sendOne(docId: number, tappedEra: number): Promise<Outcome> {
   await reloadSentIfNeeded();
+  await restoreSettled();
   if (getState().era !== tappedEra) return { result: 'failed', message: 'Your data was replaced by a restore, so nothing was sent. Open the document and send it again.' };
   const data = getState().data;
   const doc = data.docs.find(d => d.id === docId);

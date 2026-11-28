@@ -91,7 +91,11 @@ export function newestCopy(...copies: unknown[]): '1' | '0' | null {
 /** Tests only: the answer ("1", "0") one of the two copies has not taken yet. */
 export const _unremembered = () => (unremembered ? (unremembered[0] as '1' | '0') : null);
 
+// True once StoreKit itself has said owned or not this session: from then on a late cached copy never changes access.
+let answered = false;
+
 function grant() {
+  answered = true;
   changes++;
   set({ status: 'owned', busy: false, error: null });
   void remember('1');
@@ -152,6 +156,7 @@ export async function refresh() {
     return;
   }
   const yes = await owns();
+  if (yes !== null) answered = true;
   if (yes) return grant();
   if (seen !== changes) return;
   if (yes === false) notOwned(seen);
@@ -240,10 +245,22 @@ export async function startUnlock() {
   const seen = changes;
   // The remembered answer only fills the gap before the first check; anything newer wins. Of the two copies the one
   // written last counts: StoreKit's own answer follows and corrects it.
-  // Each copy gets a short time to answer: one that never does is skipped, so the StoreKit check always starts.
-  const [kept, file] = await Promise.all([soon(readSecret(CACHE_KEY), undefined), soon(readText(CACHE_FILE), null)]);
+  // Each copy gets a short time to answer: one that never does is skipped, so the StoreKit check always starts. One
+  // that answers later still counts, newest first, until StoreKit itself answers (a late refund record locks again).
+  const keptP = readSecret(CACHE_KEY).catch(() => undefined);
+  const fileP = readText(CACHE_FILE).catch(() => null);
+  const [kept, file] = await Promise.all([soon(keptP, undefined), soon(fileP, null)]);
   lastStamp = Math.max(lastStamp, stampOf(kept), stampOf(file));
   if (newestCopy(kept, file) === '1' && seen === changes) set({ status: 'owned' });
+  if (kept === undefined || file === null) {
+    void Promise.all([keptP, fileP]).then(([k, f]) => {
+      lastStamp = Math.max(lastStamp, stampOf(k), stampOf(f));
+      if (answered) return;
+      const v = newestCopy(k, f);
+      if (v === '1' && state.status !== 'owned') set({ status: 'owned' });
+      if (v === '0' && state.status === 'owned') set({ status: 'free' });
+    });
+  }
   await refresh();
   await loadPrice();
 }
@@ -251,6 +268,9 @@ export async function startUnlock() {
 // Asked again on every opening of the sheet and every return to the app. Only the newest ask is shown, and one that
 // fails keeps the price already known instead of hiding it.
 let priceAsks = 0;
+// The newest ask the store has answered (with or without the product): an older answer never overrides a newer one,
+// and an ask that failed to reach the store never hides an answer that did.
+let priceAnswered = 0;
 export async function loadPrice() {
   const ask = ++priceAsks;
   const failed = () => {
@@ -261,12 +281,11 @@ export async function loadPrice() {
   try {
     const found = ((await iap.fetchProducts({ skus: [SKU], type: 'in-app' })) ?? []) as { id: string; displayPrice: string }[];
     const p = found.find(f => f.id === SKU);
+    if (ask < priceAnswered) return;
+    priceAnswered = ask;
     // The store answered without the product (taken off sale, say): the old price goes with Buy, never kept on show.
-    if (!p) {
-      if (ask === priceAsks) set({ price: null, product: 'failed' });
-      return;
-    }
-    if (ask === priceAsks) set({ price: p.displayPrice, product: 'ready' });
+    if (!p) return set({ price: null, product: 'failed' });
+    set({ price: p.displayPrice, product: 'ready' });
   } catch {
     failed();
   }
@@ -314,6 +333,7 @@ async function doRestore(): Promise<RestoreResult> {
       synced = false;
     }
     const yes = await owns();
+    if (yes !== null) answered = true;
     if (yes) {
       grant();
       return 'restored';

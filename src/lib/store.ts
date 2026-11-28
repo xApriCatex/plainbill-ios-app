@@ -431,7 +431,25 @@ export function pictureType(base64: string): string {
 /** Replaces everything on the phone with the backup in one step. Throws (and changes nothing) when it cannot. The
  *  backup's counted sends are part of that one save (the book's file holds a copy), so a restore that reports success
  *  never leaves them only in memory. */
-export async function restore(c: Contents): Promise<void> {
+// The restore in progress, if any: a send waiting on the keychain checks which book it is in only once it has landed
+// or failed (a failed restore puts the old book, and its era, back).
+let restoreWait: Promise<void> | null = null;
+export const restoreSettled = (): Promise<void> => restoreWait ?? Promise.resolve();
+
+export function restore(c: Contents): Promise<void> {
+  const run = restoreBook(c);
+  const wait = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  restoreWait = wait;
+  void wait.then(() => {
+    if (restoreWait === wait) restoreWait = null;
+  });
+  return run;
+}
+
+async function restoreBook(c: Contents): Promise<void> {
   const old = state.data.business.logo;
   const ext = c.logo ? pictureType(c.logo) : 'png';
   const logo = c.logo ? await saveLogo(c.logo, ext) : null;

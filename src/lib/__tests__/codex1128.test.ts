@@ -48,6 +48,9 @@ describe('C1: only a clear "not there" lets the older copy open', () => {
     const s = adapter({ 'plainbill.json': { text: 'newer', refused: LOCKED }, 'plainbill.json.old': { text: 'older' } }, 'throws');
     await expect(s.readText('plainbill.json')).rejects.toThrow();
     expect(await adapter({ 'plainbill.json.old': { text: 'older' } }, 'throws').readText('plainbill.json')).toBe('older');
+    // POSIX code 4 is an interrupted call, not "no such file".
+    const posix4 = adapter({ 'plainbill.json': { text: 'newer', refused: 'Error Domain=NSPOSIXErrorDomain Code=4 "Interrupted system call"' }, 'plainbill.json.old': { text: 'older' } }, 'throws');
+    await expect(posix4.readText('plainbill.json')).rejects.toThrow();
   });
   it('a fresh install (no files at all) still reads as empty, and a lost main file falls back to the copy', async () => {
     expect(await adapter({}).readText('plainbill.json')).toBeNull();
@@ -67,6 +70,25 @@ describe('C4: a keychain that never answers cannot hold the app', () => {
     return jest.requireActual('../storage.native') as typeof import('../storage.native');
   }
   afterEach(() => jest.useRealTimers());
+  it('a write that gave up never tries again later, so it cannot land over a newer one', async () => {
+    jest.resetModules();
+    let calls = 0;
+    jest.doMock('expo-file-system', () => ({ File: class {}, Directory: class {}, Paths: {} }));
+    jest.doMock('expo-secure-store', () => ({
+      getItemAsync: async () => null,
+      // Each try takes 4 s and fails, so the first try ends after the 6 s limit has already answered.
+      setItemAsync: () => {
+        calls++;
+        return new Promise((_r, rej) => setTimeout(() => rej(new Error('busy')), 4000));
+      },
+    }));
+    const s = jest.requireActual('../storage.native') as typeof import('../storage.native');
+    jest.useFakeTimers();
+    const w = s.writeSecret('k', 'v');
+    await jest.advanceTimersByTimeAsync(30_000);
+    await expect(w).resolves.toBe(false);
+    expect(calls).toBe(2); // tries at 0 s and 4.15 s; none after the limit answered at 6 s
+  });
   it('a stalled write gives "not saved", a stalled read gives "could not read"', async () => {
     jest.useFakeTimers();
     const w = adapter('write').writeSecret('k', 'v');
@@ -88,6 +110,7 @@ describe('C7: a backup logo whose picture data is empty is not a picture', () =>
   };
   it('empty IDAT is refused; a real one still reads', () => {
     expect(looksLikePicture(png([]))).toBe(false);
+    expect(looksLikePicture(png([0x78, 0x9c, 0x03, 0, 0, 0, 0, 1]))).toBe(false); // a zlib stream of nothing
     expect(looksLikePicture(png([0x78, 0x9c, 0x63, 0x60, 0, 0, 0, 2, 0, 1]))).toBe(true);
   });
 });

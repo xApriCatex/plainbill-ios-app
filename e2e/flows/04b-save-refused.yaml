@@ -16,11 +16,14 @@ name: A refused save says so
     timeout: 15000
 # The label above the box carries the same words, so a tap by words lands on the label and the typing goes nowhere
 # (run 46115088185): the box is found by its id, and the typed words are read back (APP-CHECKLIST 43fp).
+# A scroll that stops as soon as part of the box shows leaves it under the Total / Send PDF bar, and the tap lands on
+# the bar (run 46121177821): one more scroll lifts it clear (the page has room below it for the bar; APP-CHECKLIST 43fv).
 - scrollUntilVisible:
     element:
       id: "notes"
     direction: DOWN
     timeout: 20000
+- scroll
 - tapOn:
     id: "notes"
 - inputText: "Quillfern by transfer"
@@ -31,6 +34,7 @@ name: A refused save says so
     element: "Changes are NOT being saved: the phone could not write them\\..*"
     direction: DOWN
     timeout: 20000
+- scroll
 - tapOn: "Changes are NOT being saved: the phone could not write them\\..*"
 - assertVisible: "Try again"
 - assertNotVisible: "Saved as you type\\. Works offline\\."

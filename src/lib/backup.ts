@@ -1,6 +1,6 @@
 // The whole business in one file the person keeps. Same format as Android Plainbill, so a backup made on either
 // phone restores on the other. Backups and the spreadsheet are always free.
-import { bpFromRate, canBillIn, FULL_RATE, MAX_CENTS, MAX_MILLI, MAX_RATE, plainCents, rateFromBp, totals } from './money';
+import { bpFromRate, canBillIn, FULL_RATE, MAX_CENTS, MAX_MILLI, MAX_RATE, plainCents, rateFromBp, stepOf, totals } from './money';
 import {
   isoDay,
   linesByDoc,
@@ -315,8 +315,12 @@ function parse(o: Obj, phoneCurrency: string): Contents {
       snapEmail: str(d, 'snapEmail'),
       snapPhone: str(d, 'snapPhone'),
       snapAddress: str(d, 'snapAddress'),
-      // Saved by 1.0.1 (basis points only) or marked so: amounts stay rounded to the cent, as issued (see Doc.centRound).
-      ...(d.centRound === true || (d.taxRate === undefined && d.taxBp !== undefined) ? { centRound: true as const } : {}),
+      // Saved by 1.0.1 (basis points only) or marked so, in a currency without cents: amounts stay rounded to the cent,
+      // as issued (see Doc.centRound). Currencies with cents round the same either way and are left unmarked.
+      ...((d.centRound === true || (d.taxRate === undefined && d.taxBp !== undefined)) &&
+      stepOf(String(d.currency)) > 1n
+        ? { centRound: true as const }
+        : {}),
     };
   });
   const items: Item[] = arr(o, 'items').map(i => ({

@@ -31,13 +31,20 @@ jest.mock('../storage', () => ({
 }));
 
 type Raw = { business: Record<string, unknown>; docs: Record<string, unknown>[] } & Record<string, unknown>;
-/** 1.0.1 kept two-decimal rates (taxBp 825 = 8.25%); 1.0.2 keeps three (taxRate 8250), and adds an empty tax number. */
+/** 1.0.1 kept two-decimal rates (taxBp 825 = 8.25%); 1.0.2 keeps three (taxRate 8250), and adds an empty tax number.
+ *  A document in a currency without cents (JPY) is marked to keep 1.0.1's rounding to the cent, so its amounts stay
+ *  as issued. */
 function upgraded(old: Raw) {
   const { defaultTaxBp, ...business } = old.business;
   return {
     ...old,
     business: { ...business, defaultTaxRate: (defaultTaxBp as number) * 10, taxId: '' },
-    docs: old.docs.map(({ taxBp, discountBp, ...d }) => ({ ...d, taxRate: (taxBp as number) * 10, discountRate: (discountBp as number) * 10 })),
+    docs: old.docs.map(({ taxBp, discountBp, ...d }) => ({
+      ...d,
+      taxRate: (taxBp as number) * 10,
+      discountRate: (discountBp as number) * 10,
+      ...(require('../money').stepOf(d.currency as string) > 1n ? { centRound: true } : {}),
+    })),
   };
 }
 const renamed = (keys: string[]) => keys.map(k => k.replace(/Bp$/, 'Rate')).sort();
@@ -94,23 +101,19 @@ describe('42c: upgrading from the live 1.0.1', () => {
     expect(c.sent).toEqual(['2026-11:INV-0001', '2026-11:INV-0002']);
   });
 
-  it('every total in a two-decimal currency is the one 1.0.1 showed; the yen invoice is now whole yen', () => {
+  it('every total is the one 1.0.1 showed, the yen invoice included: an update never changes an issued amount', () => {
     const model = require('../model') as typeof import('../model');
     const backup = require('../backup') as typeof import('../backup');
     const { v: _v, ...raw } = JSON.parse(SAVED);
     const data = upgraded(raw);
     for (const doc of data.docs as unknown as import('../model').Doc[]) {
       const now = String(model.docTotals(doc, raw.items).total);
-      if (doc.currency === 'JPY') {
-        expect(OLD_TOTALS[doc.number]).toBe('110550'); // ¥1,105.50 in 1.0.1: not payable
-        expect(now).toBe('110600'); // ¥1,106 now
-      } else expect(now).toBe(OLD_TOTALS[doc.number]);
+      if (doc.currency === 'JPY') expect(OLD_TOTALS[doc.number]).toBe('110550'); // ¥1,105.50 in 1.0.1, kept as issued
+      expect(now).toBe(OLD_TOTALS[doc.number]);
     }
     const oldRows = CSV.split('\r\n');
     const newRows = backup.csv(data as unknown as import('../model').Data).split('\r\n');
     expect(newRows).toHaveLength(oldRows.length);
-    newRows.forEach((r, i) => {
-      if (!r.includes(',JPY,')) expect(r).toBe(oldRows[i]);
-    });
+    newRows.forEach((r, i) => expect(r).toBe(oldRows[i]));
   });
 });

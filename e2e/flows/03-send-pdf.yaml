@@ -22,8 +22,12 @@ name: Sending the PDF marks the invoice sent
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: 07-share-sheet
+# Apple's share sheet is another app: the robot reads its buttons with positions measured from the sheet's own
+# corner, not the screen's, so a tap "on Copy" lands on the invoice behind and closes the sheet unsent (run
+# 46113015110). The sheet sits on the bottom edge, so its bottom row (Copy, Markup, Print, Save to Files) is always
+# at the same place on screen: Copy is the first round button there (APP-CHECKLIST 43fn).
 - tapOn:
-    text: "(?-i)Copy"
+    point: "18%,90%"
 # Apple may ask for a rating after a send; a person can say Not Now.
 - runFlow:
     when:

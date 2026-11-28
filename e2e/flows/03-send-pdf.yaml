@@ -28,7 +28,13 @@ name: Sending the PDF marks the invoice sent
 # at the same place on screen: Copy is the first round button there (APP-CHECKLIST 43fn).
 - tapOn:
     point: "18%,90%"
-# Apple may ask for a rating after a send; a person can say Not Now.
+# Apple may ask for a rating after a send; a person can say Not Now. The app asks 1.2 s after the share sheet has
+# gone, and a slow simulator can take far longer, so the robot waits for it before deciding it is not coming: a prompt
+# that arrived after a plain look covered "Sent" and failed the run (46117154092).
+- extendedWaitUntil:
+    visible: "Enjoying Plainbill\\?"
+    timeout: 15000
+    optional: true
 - runFlow:
     when:
       visible: "Not Now"

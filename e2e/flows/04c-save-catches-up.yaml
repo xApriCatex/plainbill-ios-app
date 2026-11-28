@@ -9,8 +9,10 @@ name: A refused save catches up by itself
 - launchApp:
     stopApp: false
 - runFlow: ../common/cancel-apple.yaml
+# The editor comes back where 04b left it, scrolled down past "From estimate" (run 46123064258): the fixed title says
+# it is the same invoice.
 - extendedWaitUntil:
-    visible: "From estimate EST-0001"
+    visible: "Invoice INV-0002"
     timeout: 30000
 - scrollUntilVisible:
     element: "Saved as you type\\. Works offline\\."

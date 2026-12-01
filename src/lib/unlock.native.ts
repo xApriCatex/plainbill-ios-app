@@ -104,11 +104,12 @@ let verdict: boolean | null = null;
 let possiblyOwned = true;
 let verdictVersion = 0;
 
-function grant(kit: typeof IAP, purchases: IAP.Purchase[]) {
+function grant(kit: typeof IAP, purchases: IAP.Purchase[], newest = true) {
   verdict = true;
   verdictVersion++;
   possiblyOwned = true;
-  changes++;
+  // An older check that found it leaves a newer one, still out, free to answer.
+  if (newest) changes++;
   set({ status: 'owned', busy: false, error: null });
   return remember('1').then(async saved => {
     if (!saved || verdict !== true) return;
@@ -157,29 +158,40 @@ async function owns(): Promise<IAP.Purchase[] | null> {
   }
 }
 
-// Each lookup and accepted verdict invalidates earlier answers.
+// Each lookup and accepted verdict outdates an earlier "not owned" (rule 41b). An earlier "owned" is outdated only by a
+// newer answer, never by a newer check that has not answered or could not reach the store: a payer is never locked out
+// by a check that merely started. When a newer "not owned" did land, the store is asked again (rule 43dq).
 let changes = 0;
 let appEpoch = 0;
 let sheetVersion: number | null = null;
 
-async function checkAgain(kit: typeof IAP) {
+/** False when the store could not answer. */
+async function checkAgain(kit: typeof IAP): Promise<boolean> {
   const seen = ++changes;
+  const before = verdictVersion;
   const current = await soon(owns(), null);
-  if (!current || seen !== changes) return;
-  if (current.length) await grant(kit, current);
-  else await notOwned();
+  if (!current) return false;
+  if (seen === changes) {
+    if (current.length) await grant(kit, current);
+    else await notOwned();
+  } else if (current.length && before === verdictVersion) await grant(kit, current, false);
+  return true;
+}
+
+/** Applies "owned" from a check begun at [seen], when [before] was the newest verdict. */
+async function settle(kit: typeof IAP, found: IAP.Purchase[], seen: number, before: number) {
+  if (before !== verdictVersion && verdict === false) await checkAgain(kit);
+  else await grant(kit, found, seen === changes);
 }
 
 export async function refresh() {
   if (unremembered) void write(unremembered);
   const seen = ++changes;
+  const before = verdictVersion;
   const found = (await connect()) && iap ? await owns() : null;
+  if (found?.length && iap) return settle(iap, found, seen, before);
   if (seen !== changes) return;
-  if (found && iap) {
-    if (found.length) await grant(iap, found);
-    else await notOwned();
-    return;
-  }
+  if (found) return void (await notOwned());
   if (state.status === 'checking') set({ status: 'free' });
 }
 
@@ -200,8 +212,8 @@ function listen(kit: typeof IAP): boolean {
       sheetVersion = null;
       if (shown !== null && shown !== verdictVersion && verdict === false) {
         set({ busy: false });
-        await checkAgain(kit);
-        return;
+        // A store that cannot be asked again leaves Apple's own purchase standing: a payer is never left locked.
+        if (await checkAgain(kit)) return;
       }
       await grant(kit, [p]);
     });
@@ -335,8 +347,13 @@ export async function buy() {
   // Rule 43l: asked again at the moment of buying. An account that already owns it is unlocked, never charged
   // twice, and a person who has left the app gets no purchase sheet in the background.
   const seen = ++changes;
+  const before = verdictVersion;
   const found = await owns();
-  if (seen === changes && found?.length) return grant(iap, found);
+  if (found?.length) {
+    await settle(iap, found, seen, before);
+    set({ busy: false });
+    return;
+  }
   if (seen !== changes || ask !== priceAsks || isUnlimited() || AppState.currentState !== 'active' || foreground !== appEpoch) {
     set({ busy: false });
     return;
@@ -370,13 +387,14 @@ async function doRestore(): Promise<RestoreResult> {
       synced = false;
     }
     const seen = ++changes;
+    const before = verdictVersion;
     const found = await owns();
-    if (seen !== changes) {
-      if (found && (found.length > 0) !== isUnlimited()) await checkAgain(iap);
+    if (found?.length) {
+      await settle(iap, found, seen, before);
       return isUnlimited() ? 'restored' : 'failed';
     }
-    if (found?.length) {
-      await grant(iap, found);
+    if (seen !== changes) {
+      if (found && isUnlimited()) await checkAgain(iap);
       return isUnlimited() ? 'restored' : 'failed';
     }
     if (found) await notOwned();

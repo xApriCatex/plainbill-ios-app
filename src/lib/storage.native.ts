@@ -92,6 +92,13 @@ export async function readText(name: string, valid?: Validator): Promise<string 
   throw new Error(`Damaged saved file: ${name}`);
 }
 
+/** The text of every damaged copy of [name] kept aside (43ew): the logos they name are still wanted. A copy that cannot
+ *  be read throws, so the caller removes nothing. */
+export async function readAside(name: string): Promise<string[]> {
+  const copies = new Directory(Paths.document).list().filter(x => x.name.startsWith(`${name}.`) && /\.damaged-\d+$/.test(x.name));
+  return Promise.all(copies.map(async x => (await readOne(x.name)) ?? ''));
+}
+
 /** Writes a temporary file, moves the current file aside, swaps the new one in, then drops the old one. Whenever
  *  the app is stopped, either the main file or the ".old" copy is complete, and readText falls back to the copy.
  *  Throws when the write fails (a full phone, say), so the caller can keep the change and try again. */

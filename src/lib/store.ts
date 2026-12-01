@@ -10,7 +10,7 @@ import { dayOf, emptyBusiness, type Data, type Kind } from './model';
 import { canBillIn } from './money';
 import * as ops from './ops';
 import * as sends from './sends';
-import { readSecret, readText, writeSecret, writeText } from './storage';
+import { readAside, readSecret, readText, writeSecret, writeText } from './storage';
 
 export type State = {
   ready: boolean;
@@ -113,7 +113,8 @@ function saved() {
 const obsoleteLogos = new Set<string>();
 
 function retryLogoCleanup() {
-  if (state.loadFailed || state.saveFailed || writing && pending) return;
+  // Anything still owed may be the very change that stopped using the logo: the saved book could still name it.
+  if (state.loadFailed || state.saveFailed || state.saveWaiting || owedTimer || restoringWrite || writing && pending) return;
   for (const name of obsoleteLogos) {
     try {
       if (name !== state.data.business.logo) deleteLogo(name);
@@ -355,7 +356,8 @@ export async function init() {
   if (!state.loadFailed) {
     try {
       const aside = await within(readText(DAMAGED_COPY));
-      const keep = [state.data.business.logo, ...(aside?.match(/logo-\d+\.[a-z0-9]+/gi) ?? [])];
+      const copies = [aside ?? '', ...(await within(readAside(DATA_FILE)))];
+      const keep = [state.data.business.logo, ...copies.flatMap(t => t.match(/logo-\d+\.[a-z0-9]+/gi) ?? [])];
       clearOldLogos(keep.filter((n): n is string => !!n));
     } catch {
       // Housekeeping only: tried again at the next launch.
@@ -457,7 +459,10 @@ export async function setLogo(base64: string | null, ext = 'png'): Promise<boole
   const previous = state.data.business.logo;
   const name = base64 ? await saveLogo(base64, ext) : null;
   if (state.era !== era || state.data.business.logo !== previous) {
-    if (name && name !== state.data.business.logo) deleteLogo(name);
+    if (name && name !== state.data.business.logo) {
+      obsoleteLogos.add(name);
+      retryLogoCleanup();
+    }
     return false;
   }
   if (previous && previous !== name) obsoleteLogos.add(previous);

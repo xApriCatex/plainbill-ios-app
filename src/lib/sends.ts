@@ -80,8 +80,9 @@ export function parseSent(raw: string | null): string[] {
   }
 }
 
-/** Preserves readable send identities while detecting any damage to the saved allowance. */
+/** Preserves readable send identities while detecting any damage to the saved allowance. One invoice under two months
+ *  is not damage: the first version counted a resend in a new month again. */
 export function inspectSent(v: unknown): { held: string[]; damaged: boolean } {
   const held = Array.isArray(v) ? v.filter((k): k is string => isSentKey(k) && !k.startsWith('0000-')) : [];
-  return { held, damaged: !Array.isArray(v) || held.length !== v.length || merge(held).length !== held.length };
+  return { held, damaged: !Array.isArray(v) || held.length !== v.length || new Set(held).size !== held.length };
 }

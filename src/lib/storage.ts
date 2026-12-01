@@ -16,6 +16,12 @@ export async function readText(name: string, valid?: (text: string) => boolean):
   return raw;
 }
 
+/** The text of every damaged copy of [name] kept aside. */
+export async function readAside(name: string): Promise<string[]> {
+  const raw = ls().getItem(`file:${name}.damaged`);
+  return raw === null ? [] : [raw];
+}
+
 /** Throws when the write fails, like the phone version. */
 export async function writeText(name: string, text: string, valid?: (text: string) => boolean): Promise<void> {
   const previous = ls().getItem(`file:${name}`);

@@ -24,6 +24,9 @@ let mockUnlimited = false;
 const mockDeleteDoc = jest.fn();
 const mockDeleteClient = jest.fn();
 const mockConfirm = jest.fn();
+const mockSetClient = jest.fn();
+const mockEditClient = jest.fn();
+const mockLeaveClient = jest.fn();
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
@@ -33,7 +36,9 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('@/lib/store', () => ({
   useStore: (pick: (s: State) => unknown) => pick(mockState),
   getState: () => mockState,
-  leaveClient: jest.fn(),
+  leaveClient: (...args: unknown[]) => mockLeaveClient(...args),
+  setClient: (...args: unknown[]) => mockSetClient(...args),
+  editClient: (...args: unknown[]) => mockEditClient(...args),
   deleteDoc: (...args: unknown[]) => mockDeleteDoc(...args),
   deleteClient: (...args: unknown[]) => mockDeleteClient(...args),
 }));
@@ -109,6 +114,28 @@ it.each([
   mockState = { ...mockState, era: 1 };
   await view.rerender(<Screen />);
   expect(view.queryByText(gone)).toBeTruthy();
+});
+
+it('43dp: a tap or a key that lands after a restore, before the screen redraws, changes nothing', async () => {
+  const start = { ...now, data: invoice.data, saveFailed: false, saveWaiting: false, allowanceUnread: false, cleanupFailed: false, loadFailed: false };
+  mockParams = { id: String(invoice.id) };
+  mockState = start;
+  const picker = await render(<Pick />);
+  mockState = { ...start, era: 1 };
+  await fireEvent.press(picker.getByRole('button', { name: 'No client' }));
+  expect(mockSetClient).not.toHaveBeenCalled();
+  await picker.unmount();
+
+  mockParams = { id: String(client.id) };
+  mockState = start;
+  const screen = await render(<Client />);
+  mockState = { ...start, era: 1 };
+  mockEditClient.mockClear();
+  await fireEvent.changeText(screen.getByLabelText(/name/i), 'Typed late');
+  expect(mockEditClient).not.toHaveBeenCalled();
+  mockLeaveClient.mockClear();
+  await screen.unmount();
+  expect(mockLeaveClient).not.toHaveBeenCalled();
 });
 
 it.each([

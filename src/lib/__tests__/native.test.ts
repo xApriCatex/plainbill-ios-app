@@ -230,6 +230,138 @@ describe('43bn/43dk/43dv: book and allowance recovery', () => {
     expect(store.getState().cleanupFailed).toBe(false);
   });
 
+  it('43bn: a damaged send list inside the book uses up the month even when the keychain is fine', async () => {
+    const store = freshStore();
+    mockSecretReads = 'ok';
+    mockSecretWrites = 'ok';
+    const sent = ['2026-10:INV-0001', 7];
+    mockFiles['plainbill.json'] = JSON.stringify({ v: 1, business: require('../model').emptyBusiness(), docs: [], items: [], clients: [], sent });
+    await store.init();
+    expect(store.canSend('INV-9999', false)).toBe(false);
+    expect(store.canSend('INV-0001', false)).toBe(true);
+  });
+
+  it('43bn: an unread allowance blocks a free send, never a paid one', async () => {
+    const store = freshStore();
+    mockSecretReads = 'broken';
+    try {
+      await store.init();
+      expect(store.canSend('INV-0001', false)).toBe(false);
+      expect(store.canSend('INV-0001', true)).toBe(true);
+    } finally {
+      mockSecretReads = 'ok';
+    }
+  });
+
+  it('43dp: a restore prepared on an older book is refused, and that book kept', async () => {
+    const store = freshStore();
+    await store.init();
+    let release!: () => void;
+    mockLogoGate = new Promise<void>(r => (release = r));
+    try {
+      const replacement = { ...store.getState().data, docs: [], items: [] };
+      const work = store.restore({ data: replacement, logo: 'iVBORw0KGgo', sent: [], summary: '', note: null });
+      const answer = expect(work).rejects.toThrow(/changed while/);
+      const id = store.createDoc('INV');
+      mockLogoGate = null;
+      release();
+      await answer;
+      expect(store.getState().data.docs.some(d => d.id === id)).toBe(true);
+    } finally {
+      mockLogoGate = null;
+      release();
+    }
+  });
+
+  it('43dp: a second restore while one is landing is refused', async () => {
+    const store = freshStore();
+    await store.init();
+    let release!: () => void;
+    mockWriteGate = new Promise<void>(r => (release = r));
+    const contents = { data: store.getState().data, logo: null, sent: [], summary: '', note: null };
+    try {
+      const first = store.restore(contents);
+      await tick();
+      await expect(store.restore(contents)).rejects.toThrow(/already being restored/);
+      mockWriteGate = null;
+      release();
+      await first;
+    } finally {
+      mockWriteGate = null;
+      release();
+    }
+  });
+
+  it('43bo: a count whose book save has not landed never reaches the keychain', async () => {
+    const store = freshStore();
+    mockSecretReads = 'ok';
+    mockSecretWrites = 'ok';
+    delete mockSecrets.sent;
+    delete mockFiles['plainbill.json'];
+    await store.init();
+    delete mockSecrets.sent;
+    mockWriteFails = true;
+    try {
+      const key = store.noteSend('INV-0001');
+      expect(key).toBeTruthy();
+      await store.reloadSentIfNeeded();
+      expect(mockSecrets.sent ?? '[]').toBe('[]');
+      await store.flush();
+      await store.reloadSentIfNeeded();
+      expect(mockSecrets.sent ?? '[]').toBe('[]'); // the save failed: the keychain must not charge it
+    } finally {
+      mockWriteFails = false;
+    }
+    await store.flush();
+    await store.reloadSentIfNeeded();
+    expect(JSON.parse(mockSecrets.sent)).toHaveLength(1);
+  });
+
+  it('43bo: a count already saved in the book cannot be taken back by a late failure', async () => {
+    const store = freshStore();
+    mockSecretReads = 'ok';
+    delete mockSecrets.sent;
+    delete mockFiles['plainbill.json'];
+    await store.init();
+    const key = store.noteSend('INV-0001')!;
+    await store.flush();
+    store.forgetSend(key);
+    expect(store.getState().sent).toContain(key);
+  });
+
+  it('countSend leaves the keychain alone while the book could not be saved', async () => {
+    const store = freshStore();
+    mockSecretReads = 'ok';
+    mockSecretWrites = 'ok';
+    await store.init();
+    // Something already unsaved, so only the book's own failure holds the keychain back.
+    delete mockSecrets.sent;
+    mockWriteFails = true;
+    try {
+      await store.countSend('INV-0002');
+      expect(mockSecrets.sent).toBeUndefined();
+    } finally {
+      mockWriteFails = false;
+    }
+  });
+
+  it('43dv: a field set back to blank under the warning still wins over the loaded book', async () => {
+    const store = freshStore();
+    mockFiles['plainbill.json'] = JSON.stringify({ v: 1, business: { ...require('../model').emptyBusiness(), name: 'On file', note: 'Old' }, clients: [], docs: [], items: [] });
+    mockReadFails = true;
+    try {
+      await store.init();
+      const blank = store.getState().data.business.name;
+      store.editBusiness({ name: 'typed' });
+      store.editBusiness({ name: blank });
+      mockReadFails = false;
+      expect(await store.retryLoad()).toBe(true);
+      expect(store.getState().data.business.name).toBe(blank);
+    } finally {
+      mockReadFails = false;
+    }
+  });
+
   it('43dz: Try again on an old logo never removes the one the saved book still names', async () => {
     const store = freshStore();
     await store.init();
@@ -883,6 +1015,7 @@ describe('the file on the phone', () => {
   let steps = 0;
   let killAt = 0;
   let waitForRead: Promise<string> | null = null;
+  let keychainSet: (v: string) => Promise<void> = async () => {};
   const step = () => {
     if (killAt && ++steps === killAt) throw new Error('killed');
   };
@@ -937,7 +1070,7 @@ describe('the file on the phone', () => {
       }
       return { File, Directory, Paths: { document: 'doc' } };
     });
-    jest.doMock('expo-secure-store', () => ({ getItemAsync: async () => null, setItemAsync: async () => {} }));
+    jest.doMock('expo-secure-store', () => ({ getItemAsync: async () => null, setItemAsync: (_k: string, v: string) => keychainSet(v) }));
     return jest.requireActual('../storage.native') as typeof import('../storage.native');
   }
   beforeEach(() => {
@@ -1002,6 +1135,36 @@ describe('the file on the phone', () => {
       fail(new Error('earlier read failed'));
       await old;
     }
+  });
+
+  it('43bu: a damaged book or spare is copied aside before a save replaces it', async () => {
+    const valid = (t: string) => t.startsWith('ok');
+    for (const name of ['book.json', 'book.json.old']) {
+      for (const k of Object.keys(disk)) delete disk[k];
+      const s = load();
+      disk['book.json'] = { text: 'ok main' };
+      disk[name] = { text: 'damaged bytes' };
+      await s.writeText('book.json', 'ok new', valid);
+      expect(await s.readText('book.json', valid)).toBe('ok new');
+      expect(Object.entries(disk).some(([k, f]) => /\.damaged-\d+$/.test(k) && f.text === 'damaged bytes')).toBe(true);
+    }
+  });
+
+  it('43bu: keychain writes land in the order they were made', async () => {
+    const s = load();
+    const landed: string[] = [];
+    let first!: () => void;
+    keychainSet = async v => {
+      if (v === 'old') await new Promise<void>(r => (first = r));
+      landed.push(v);
+    };
+    const a = s.writeSecret('sent', 'old');
+    const b = s.writeSecret('sent', 'new');
+    for (let n = 0; n < 20 && !first; n++) await new Promise(r => setTimeout(r, 1));
+    first();
+    expect(await Promise.all([a, b])).toEqual([true, true]);
+    expect(landed).toEqual(['old', 'new']);
+    keychainSet = async () => {};
   });
 
   it('43ew: readAside gives the damaged copies of that file only', async () => {

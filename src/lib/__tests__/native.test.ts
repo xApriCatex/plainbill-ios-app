@@ -19,6 +19,8 @@ let mockHangFile: string | null = null;
 let mockWriteGate: Promise<void> | null = null;
 let mockArchiveGate: Promise<void> | null = null;
 let mockDeleteLogoFails = false;
+let mockAside: string[] = [];
+const mockLogosDeleted: (string | null)[] = [];
 /** When set, the flag file answers this after the given wait. */
 let mockLateFile: { text: string; ms: number } | null = null;
 jest.mock('../storage', () => ({
@@ -37,6 +39,7 @@ jest.mock('../storage', () => ({
     if (mockWriteFails) throw new Error('full');
     mockFiles[n] = t;
   },
+  readAside: async () => mockAside,
   readSecret: async (k: string) => (mockSecretGate ? mockSecretGate : mockSecretReads === 'broken' ? undefined : (mockSecrets[k] ?? null)),
   writeSecret: async (k: string, v: string) => {
     if (mockSecretWrites === 'broken') return false;
@@ -49,8 +52,9 @@ jest.mock('../files', () => ({
     if (mockLogoGate) await mockLogoGate;
     return `logo.${ext}`;
   },
-  deleteLogo: () => {
+  deleteLogo: (n: string | null) => {
     if (mockDeleteLogoFails) throw new Error('logo is busy');
+    mockLogosDeleted.push(n);
   },
   logoDataUri: async () => null,
   logoBase64: async () => null,
@@ -224,6 +228,56 @@ describe('43bn/43dk/43dv: book and allowance recovery', () => {
     }
     await store.retrySave();
     expect(store.getState().cleanupFailed).toBe(false);
+  });
+
+  it('43dz: Try again on an old logo never removes the one the saved book still names', async () => {
+    const store = freshStore();
+    await store.init();
+    await store.setLogo('a', 'png'); // logo.png is on disk
+    mockDeleteLogoFails = true;
+    await store.setLogo('b', 'jpg'); // logo.png could not be removed
+    mockDeleteLogoFails = false;
+    expect(store.getState().cleanupFailed).toBe(true);
+    let release!: () => void;
+    mockWriteGate = new Promise<void>(r => (release = r));
+    mockLogosDeleted.length = 0;
+    const removal = store.setLogo(null);
+    await tick();
+    const retry = store.retrySave();
+    await tick();
+    expect(mockLogosDeleted).toEqual([]); // the save that stops naming logo.jpg has not landed
+    mockWriteGate = null;
+    release();
+    await Promise.all([removal, retry]);
+    expect(mockLogosDeleted).toEqual(expect.arrayContaining(['logo.png', 'logo.jpg']));
+  });
+
+  it('43dz: a logo picked too late that cannot be removed is queued, never an error', async () => {
+    const store = freshStore();
+    await store.init();
+    let release!: () => void;
+    mockLogoGate = new Promise<void>(r => (release = r));
+    const late = store.setLogo('a', 'png');
+    mockLogoGate = null;
+    await store.setLogo('b', 'jpg');
+    mockDeleteLogoFails = true;
+    try {
+      release();
+      expect(await late).toBe(false);
+      expect(store.getState().cleanupFailed).toBe(true);
+    } finally {
+      mockDeleteLogoFails = false;
+    }
+  });
+
+  it('43bn: one invoice under two months (version 1.0 counted a resend again) is not damage', async () => {
+    const store = freshStore();
+    mockSecretReads = 'ok';
+    mockSecretWrites = 'ok';
+    mockSecrets.sent = '["2026-10:INV-0001","2026-11:INV-0001"]';
+    await store.init();
+    expect(store.canSend('INV-9999', false)).toBe(true);
+    expect(store.getState().sent).toEqual(['2026-10:INV-0001']);
   });
 
   it.each(['', '[', '["2026-13:INV-0001"]', '["2026-10:INV-0001",2.5]'])(
@@ -459,6 +513,49 @@ describe('Unlimited on the phone', () => {
       await Promise.all(jobs);
       expect(u._state()).toMatchObject({ status: 'free', price: null, product: 'failed' });
     }
+  });
+
+  it.each(['refresh', 'restore'] as const)('41b: an "owned" from %s is not lost to a newer check that could not reach the store', async how => {
+    const { u, SKU } = freshUnlock();
+    await u.startUnlock();
+    kit.owned = 'hang';
+    const old = u[how]();
+    while (!kit.release) await tick();
+    const arrive = kit.release;
+    kit.owned = 'throws';
+    await u.refresh();
+    arrive([{ productId: SKU }]);
+    await old;
+    expect(u.isUnlimited()).toBe(true);
+  });
+
+  it('41b: an older "owned" leaves a newer check free to say the purchase was refunded', async () => {
+    const { u, SKU } = freshUnlock();
+    await u.startUnlock();
+    kit.owned = 'hang';
+    const old = u.refresh();
+    while (!kit.release) await tick();
+    const arriveOld = kit.release;
+    kit.release = undefined;
+    const newer = u.refresh();
+    while (!kit.release) await tick();
+    const arriveNew = kit.release as NonNullable<typeof kit.release>;
+    arriveOld([{ productId: SKU }]);
+    await old;
+    arriveNew([]);
+    await newer;
+    expect(u.isUnlimited()).toBe(false);
+  });
+
+  it('41b: a paid purchase still unlocks when the store cannot be asked again', async () => {
+    const { u, SKU } = freshUnlock();
+    await u.startUnlock();
+    await u.buy();
+    await u.refresh(); // the sheet closing brings the app back before the purchase is listed
+    kit.owned = 'throws';
+    await kit.onPurchase?.({ productId: SKU });
+    expect(u.isUnlimited()).toBe(true);
+    expect(kit.calls.some(([name]) => name === 'finishTransaction')).toBe(true);
   });
 
   it('43dq: a late purchase sheet answer that disagrees with a newer check is verified again', async () => {
@@ -905,6 +1002,15 @@ describe('the file on the phone', () => {
     }
   });
 
+  it('43ew: readAside gives the damaged copies of that file only', async () => {
+    const s = load();
+    disk['book.json'] = { text: 'now' };
+    disk['book.json.damaged-0'] = { text: 'one' };
+    disk['book.json.old.damaged-1'] = { text: 'two' };
+    disk['other.json.damaged-0'] = { text: 'three' };
+    expect((await s.readAside('book.json')).sort()).toEqual(['one', 'two']);
+  });
+
   it('43bu: two writes to a single file never share a temporary copy', async () => {
     const s = load();
     await Promise.all([s.writeText('book.json', 'first'), s.writeText('book.json', 'second')]);
@@ -975,6 +1081,19 @@ describe('42w: logo files nothing uses are cleared at launch', () => {
     await store.init();
     expect(store.getState().data.business.logo).toBe('logo-2.png');
     expect(mockLogoSweeps).toEqual([['logo-2.png', 'logo-1.jpg']]);
+  });
+
+  it('43ew: keeps a logo named only in a damaged copy moved aside', async () => {
+    const store = freshStore();
+    const business = { ...require('../model').emptyBusiness(), logo: 'logo-2.png' };
+    mockFiles['plainbill.json'] = JSON.stringify({ v: 1, business, docs: [], items: [], clients: [] });
+    mockAside = ['{"business":{"logo":"logo-3.png"'];
+    try {
+      await store.init();
+      expect(mockLogoSweeps).toEqual([['logo-2.png', 'logo-3.png']]);
+    } finally {
+      mockAside = [];
+    }
   });
 
   it('a book that could not be read clears no logo', async () => {

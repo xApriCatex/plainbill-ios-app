@@ -17,6 +17,8 @@ let mockReadFails = false;
 let mockSecretGate: Promise<string | null> | null = null;
 let mockHangFile: string | null = null;
 let mockWriteGate: Promise<void> | null = null;
+let mockArchiveGate: Promise<void> | null = null;
+let mockDeleteLogoFails = false;
 /** When set, the flag file answers this after the given wait. */
 let mockLateFile: { text: string; ms: number } | null = null;
 jest.mock('../storage', () => ({
@@ -30,6 +32,7 @@ jest.mock('../storage', () => ({
     return n in mockFiles ? mockFiles[n] : null;
   },
   writeText: async (n: string, t: string) => {
+    if (n === 'plainbill.damaged.json' && mockArchiveGate) await mockArchiveGate;
     if (mockWriteGate) await mockWriteGate;
     if (mockWriteFails) throw new Error('full');
     mockFiles[n] = t;
@@ -42,8 +45,13 @@ jest.mock('../storage', () => ({
   },
 }));
 jest.mock('../files', () => ({
-  saveLogo: (_b: string, ext: string) => `logo.${ext}`,
-  deleteLogo: () => {},
+  saveLogo: async (_b: string, ext: string) => {
+    if (mockLogoGate) await mockLogoGate;
+    return `logo.${ext}`;
+  },
+  deleteLogo: () => {
+    if (mockDeleteLogoFails) throw new Error('logo is busy');
+  },
   logoDataUri: async () => null,
   logoBase64: async () => null,
   cacheText: (n: string) => n,
@@ -55,8 +63,13 @@ let mockShared = true;
 let mockFullAfterShare = false;
 let mockShares = 0;
 let mockShareGate: Promise<void> | null = null;
+let mockPdfGate: Promise<void> | null = null;
+let mockLogoGate: Promise<void> | null = null;
 jest.mock('../share', () => ({
-  pdfFile: async () => 'file.pdf',
+  pdfFile: async () => {
+    if (mockPdfGate) await mockPdfGate;
+    return 'file.pdf';
+  },
   shareFile: async () => {
     mockShares++;
     if (mockShareGate) await mockShareGate;
@@ -70,6 +83,211 @@ function clear(o: Record<string, string>) {
   for (const k of Object.keys(o)) delete o[k];
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
+
+describe('43bn/43dk/43dv: book and allowance recovery', () => {
+  it('43dp: a PDF made before a restore cannot share the old book after that restore', async () => {
+    mockSecretReads = 'ok';
+    const store = freshStore();
+    await store.init();
+    const id = store.createDoc('INV');
+    const item = store.getState().data.items.find(i => i.docId === id)!;
+    store.editItem(item.id, { description: 'Old book', unitCents: 100 });
+    await store.flush();
+    let release!: () => void;
+    mockPdfGate = new Promise<void>(r => (release = r));
+    try {
+      const send = require('../send') as typeof import('../send');
+      const work = send.sendPdf(id);
+      await tick();
+      await store.restore({ data: store.getState().data, logo: null, sent: [], summary: '', note: null });
+      release();
+      expect((await work).result).toBe('failed');
+      expect(mockShares).toBe(0);
+    } finally {
+      release();
+      mockPdfGate = null;
+    }
+  });
+
+  it('43dp: a restore waiting for its logo cannot replace a more recent edit', async () => {
+    const store = freshStore();
+    await store.init();
+    let release!: () => void;
+    mockLogoGate = new Promise<void>(r => (release = r));
+    try {
+      const work = store.restore({ data: store.getState().data, logo: 'a', sent: [], summary: '', note: null });
+      const result = work.catch(() => 'stale');
+      store.editBusiness({ name: 'A more recent change' });
+      release();
+      expect(await result).toBe('stale');
+      expect(store.getState().data.business.name).toBe('A more recent change');
+    } finally {
+      release();
+      mockLogoGate = null;
+    }
+  });
+
+  it('43di/43dp: a failed restore write leaves the live book and intervening edits intact', async () => {
+    const store = freshStore();
+    await store.init();
+    const oldId = store.createDoc('INV');
+    await store.flush();
+    const replacement = { ...store.getState().data, docs: [], items: [] };
+    let refuse!: (error: Error) => void;
+    mockWriteGate = new Promise<void>((_r, reject) => (refuse = reject));
+    try {
+      const work = store.restore({ data: replacement, logo: null, sent: [], summary: '', note: null }).catch(() => 'failed');
+      await tick();
+      store.editBusiness({ name: 'Typed while saving the restore' });
+      mockWriteGate = null;
+      refuse(new Error('disk full'));
+      expect(await work).toBe('failed');
+      expect(store.getState().data.docs.some(d => d.id === oldId)).toBe(true);
+      expect(store.getState().data.business.name).toBe('Typed while saving the restore');
+      await store.flush();
+      expect(JSON.parse(mockFiles['plainbill.json']).business.name).toBe('Typed while saving the restore');
+    } finally {
+      mockWriteGate = null;
+    }
+  });
+  it('43dy: an archive that hangs shows healthy records, opens locked, and can be retried', async () => {
+    const store = freshStore();
+    jest.useFakeTimers();
+    let land!: () => void;
+    mockArchiveGate = new Promise<void>(r => (land = r));
+    mockFiles['plainbill.json'] = JSON.stringify({ v: 1, business: { name: 'Recoverable' }, clients: [], docs: [], items: [] });
+    try {
+      void store.init();
+      await jest.advanceTimersByTimeAsync(store.START_READ_MS + 100);
+      expect(store.getState()).toMatchObject({ ready: true, loadFailed: true, data: { business: { name: 'Recoverable' } } });
+      land();
+      mockArchiveGate = null;
+      expect(await store.retryLoad()).toBe(true);
+    } finally {
+      land();
+      mockArchiveGate = null;
+      jest.useRealTimers();
+    }
+  });
+
+  it('43dy: a timed-out archive reopens saving once that same write lands', async () => {
+    const store = freshStore();
+    jest.useFakeTimers();
+    let land!: () => void;
+    mockArchiveGate = new Promise<void>(r => (land = r));
+    mockFiles['plainbill.json'] = JSON.stringify({ v: 1, business: { name: 'Recoverable' }, clients: [], docs: [], items: [] });
+    try {
+      void store.init();
+      await jest.advanceTimersByTimeAsync(store.START_READ_MS + 100);
+      expect(store.getState().loadFailed).toBe(true);
+      land();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(store.getState().loadFailed).toBe(false);
+    } finally {
+      land();
+      mockArchiveGate = null;
+      jest.useRealTimers();
+    }
+  });
+
+  it('43dj: Try again during a failing recovery runs after that failure', async () => {
+    const store = freshStore();
+    mockFiles['plainbill.json'] = JSON.stringify({ v: 1, business: { name: 'Recoverable' }, clients: [], docs: [], items: [] });
+    mockReadFails = true;
+    try {
+      await store.init();
+      mockReadFails = false;
+      let refuse!: (error: Error) => void;
+      mockArchiveGate = new Promise<void>((_r, reject) => (refuse = reject));
+      const first = store.retryLoad();
+      await tick();
+      const retry = store.retryLoad();
+      mockArchiveGate = null;
+      refuse(new Error('first archive failed'));
+      expect(await Promise.all([first, retry])).toEqual([true, true]);
+      expect(store.getState()).toMatchObject({ loadFailed: false, data: { business: { name: 'Recoverable' } } });
+    } finally {
+      mockReadFails = false;
+      mockArchiveGate = null;
+    }
+  });
+
+  it('43dz: a failed removal of a replaced logo is shown and retried', async () => {
+    const store = freshStore();
+    await store.setLogo('base64');
+    mockDeleteLogoFails = true;
+    try {
+      await store.setLogo(null);
+      expect(store.getState()).toMatchObject({ cleanupFailed: true, data: { business: { logo: null } } });
+    } finally {
+      mockDeleteLogoFails = false;
+    }
+    await store.retrySave();
+    expect(store.getState().cleanupFailed).toBe(false);
+  });
+
+  it.each(['', '[', '["2026-13:INV-0001"]', '["2026-10:INV-0001",2.5]'])(
+    'repairs a present damaged allowance %p and uses up only the current month',
+    async raw => {
+      const store = freshStore();
+      mockSecretReads = 'ok';
+      mockSecretWrites = 'ok';
+      mockSecrets.sent = raw;
+      await store.init();
+      expect(store.canSend('INV-9999', false)).toBe(false);
+      expect(store.canSend('INV-9999', true)).toBe(true);
+      expect(mockSecrets.sent).not.toBe(raw);
+      expect(JSON.parse(mockFiles['plainbill.json']).sent).toEqual(JSON.parse(mockSecrets.sent));
+      const nextMonth = new Date();
+      nextMonth.setDate(1);
+      nextMonth.setMonth(nextMonth.getMonth() + 1);
+      expect(store.canSend('INV-9999', false, nextMonth)).toBe(true);
+    },
+  );
+
+  it('merges what was typed under the warning into the book when a read succeeds', async () => {
+    let store = freshStore();
+    store.editBusiness({ name: 'Saved name', phone: '555-0100' });
+    await store.flush();
+    const raw = mockFiles['plainbill.json'];
+    store = freshStore();
+    mockFiles['plainbill.json'] = raw;
+    mockReadFails = true;
+    try {
+      await store.init();
+      store.editBusiness({ name: 'Edited while locked' });
+      mockReadFails = false;
+      expect(await store.retryLoad()).toBe(true);
+      expect(store.getState().data.business).toMatchObject({ name: 'Edited while locked', phone: '555-0100' });
+      await store.flush();
+      expect(JSON.parse(mockFiles['plainbill.json']).business.name).toBe('Edited while locked');
+    } finally {
+      mockReadFails = false;
+    }
+  });
+
+  it('shows a warning timed from the oldest owed edit across queued writes', async () => {
+    const store = freshStore();
+    jest.useFakeTimers();
+    let release!: () => void;
+    mockWriteGate = new Promise<void>(r => (release = r));
+    try {
+      store.editBusiness({ name: 'First' });
+      await jest.advanceTimersByTimeAsync(2000);
+      store.editBusiness({ name: 'Second' });
+      await jest.advanceTimersByTimeAsync(1010);
+      expect(store.getState()).toMatchObject({ saveWaiting: true, saveFailed: false });
+      release();
+      await store.flush();
+      expect(store.getState()).toMatchObject({ saveWaiting: false, saveFailed: false });
+      expect(JSON.parse(mockFiles['plainbill.json']).business.name).toBe('Second');
+    } finally {
+      release();
+      mockWriteGate = null;
+      jest.useRealTimers();
+    }
+  });
+});
 
 // ---------- the App Store purchase ----------
 type Kit = {
@@ -153,6 +371,110 @@ function freshUnlock(cached: string | null = null) {
 }
 
 describe('Unlimited on the phone', () => {
+  it('43bq/43bu: a fresh price request hides Buy and a failed request must be retried before buying', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    kit.products = 'throws';
+    const loading = u.loadPrice();
+    expect(u._state()).toMatchObject({ price: null, product: 'loading' });
+    await u.buy();
+    expect(kit.calls.some(([name]) => name === 'requestPurchase')).toBe(false);
+    await loading;
+    expect(u._state()).toMatchObject({ price: null, product: 'failed' });
+    kit.products = undefined;
+    await u.buy();
+    expect(u._state().product).toBe('ready');
+    expect(kit.calls.some(([name]) => name === 'requestPurchase')).toBe(false);
+  });
+
+  it.each(['listener', 'lookup'])('43bq: %s leaves a purchase unfinished when both cache writes fail', async source => {
+    const { u, SKU } = freshUnlock();
+    await u.startUnlock();
+    mockWriteFails = true;
+    mockSecretWrites = 'broken';
+    try {
+      if (source === 'listener') await kit.onPurchase?.({ productId: SKU });
+      else {
+        kit.owned = true;
+        await u.refresh();
+      }
+      expect(u.isUnlimited()).toBe(true);
+      expect(kit.calls.some(([name]) => name === 'finishTransaction')).toBe(false);
+    } finally {
+      mockWriteFails = false;
+    }
+  });
+
+  it('43bu: a store denial reaches both copies even if the keychain was unreadable', async () => {
+    const { u } = freshUnlock('1:100');
+    mockSecretReads = 'broken';
+    await u.startUnlock();
+    expect(mockSecrets.unlimited).toMatch(/^0:/);
+    expect(mockFiles['unlimited.flag']).toMatch(/^0:/);
+  });
+
+  it('43di/43dq: a late ownership lookup cannot reverse a newer refund', async () => {
+    const { u, SKU } = freshUnlock();
+    kit.owned = true;
+    await u.startUnlock();
+    kit.owned = 'hang';
+    const old = u.refresh();
+    while (!kit.release) await tick();
+    const arrive = kit.release;
+    kit.owned = false;
+    await u.refresh();
+    arrive([{ productId: SKU }]);
+    await old;
+    expect(u.isUnlimited()).toBe(false);
+  });
+
+  it('43di: seeded interleavings keep the newest ownership and pricing answers', async () => {
+    let seed = 43;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed;
+    };
+    for (let sample = 0; sample < 8; sample++) {
+      const { u, SKU } = freshUnlock();
+      await u.startUnlock();
+      const kitApi = require('expo-iap');
+      const available = jest.spyOn(kitApi, 'getAvailablePurchases');
+      const products = jest.spyOn(kitApi, 'fetchProducts');
+      const events: (() => void)[] = [];
+      for (let n = 0; n < 3; n++) {
+        available.mockImplementationOnce(() => new Promise(resolve => {
+          events.push(() => resolve(n === 2 ? [] : [{ productId: SKU }]));
+        }));
+        products.mockImplementationOnce(() => new Promise((resolve, reject) => {
+          events.push(n === 2 ? () => reject(new Error('offline')) : () => resolve([{ id: SKU, displayPrice: '$4.99' }]));
+        }));
+      }
+      const jobs = Array.from({ length: 3 }, () => [u.refresh(), u.loadPrice()]).flat();
+      await tick();
+      expect(events).toHaveLength(6);
+      while (events.length) {
+        events.splice(random() % events.length, 1)[0]();
+        await tick();
+      }
+      await Promise.all(jobs);
+      expect(u._state()).toMatchObject({ status: 'free', price: null, product: 'failed' });
+    }
+  });
+
+  it('43dq: a late purchase sheet answer that disagrees with a newer check is verified again', async () => {
+    const { u, SKU } = freshUnlock();
+    await u.startUnlock();
+    await u.buy();
+    expect(kit.calls.some(([name]) => name === 'requestPurchase')).toBe(true);
+    kit.owned = false;
+    await u.refresh();
+    const asked = kit.n!.asked.length;
+    await kit.onPurchase?.({ productId: SKU });
+    expect(kit.n!.asked).toHaveLength(asked + 1);
+    expect(u.isUnlimited()).toBe(false);
+    expect(kit.calls.some(([name]) => name === 'finishTransaction')).toBe(false);
+  });
+
   it('uses the right product id', () => {
     expect(freshUnlock().SKU).toBe('app.plainbill.unlimited');
   });
@@ -461,6 +783,7 @@ describe('the file on the phone', () => {
   const disk: Record<string, F> = {};
   let steps = 0;
   let killAt = 0;
+  let waitForRead: Promise<string> | null = null;
   const step = () => {
     if (killAt && ++steps === killAt) throw new Error('killed');
   };
@@ -476,6 +799,11 @@ describe('the file on the phone', () => {
           return this.name in disk;
         }
         async text() {
+          if (waitForRead) {
+            const wait = waitForRead;
+            waitForRead = null;
+            return wait;
+          }
           if (disk[this.name]?.unreadable) throw new Error('unreadable');
           // As iOS words it for a file that is not there.
           if (!(this.name in disk)) throw new Error(`The file “${this.name}” couldn’t be opened because there is no such file.`);
@@ -517,6 +845,7 @@ describe('the file on the phone', () => {
     for (const k of Object.keys(disk)) delete disk[k];
     steps = 0;
     killAt = 0;
+    waitForRead = null;
   });
 
   it('killed at any step of a save: the old or the new book reads back whole, and the next save works', async () => {
@@ -558,6 +887,78 @@ describe('the file on the phone', () => {
 
   it('no file at all reads as a fresh start', async () => {
     expect(await load().readText('book.json')).toBeNull();
+  });
+
+  it('43dj: a retry can read the book while an earlier read is still stuck', async () => {
+    const s = load();
+    disk['book.json'] = { text: 'current' };
+    let fail!: (error: Error) => void;
+    waitForRead = new Promise<string>((_r, reject) => (fail = reject));
+    const old = s.readText('book.json').catch(() => null);
+    await tick();
+    const retry = s.readText('book.json');
+    try {
+      expect(await Promise.race([retry, tick().then(() => 'did not read')])).toBe('current');
+    } finally {
+      fail(new Error('earlier read failed'));
+      await old;
+    }
+  });
+
+  it('43bu: two writes to a single file never share a temporary copy', async () => {
+    const s = load();
+    await Promise.all([s.writeText('book.json', 'first'), s.writeText('book.json', 'second')]);
+    expect(disk['book.json'].text).toBe('second');
+    expect(Object.keys(disk)).toEqual(['book.json']);
+  });
+
+  it.each(['', '['])('43dn/43dt: a damaged main %p leaves the good spare readable at every swap step', async damaged => {
+    for (let at = 1; at <= 10; at++) {
+      const s = load();
+      for (const k of Object.keys(disk)) delete disk[k];
+      disk['book.json'] = { text: damaged };
+      disk['book.json.old'] = { text: '{"version":"old"}' };
+      const valid = (raw: string) => raw.startsWith('{');
+      expect(await s.readText('book.json', valid)).toBe('{"version":"old"}');
+      steps = 0;
+      killAt = at;
+      await s.writeText('book.json', '{"version":"new"}', valid).catch(() => {});
+      killAt = 0;
+      expect(await s.readText('book.json', valid)).toMatch(/^{"version":"(old|new)"}$/);
+      expect(Object.keys(disk).some(k => k.startsWith('book.json.damaged') && disk[k].text === damaged)).toBe(true);
+    }
+  });
+
+  it('43dt: both damaged copies are set aside before the file is locked', async () => {
+    const s = load();
+    disk['book.json'] = { text: '' };
+    disk['book.json.old'] = { text: '[' };
+    await expect(s.readText('book.json', () => false)).rejects.toThrow();
+    const kept = Object.keys(disk).filter(k => /^book\.json(?:\.old)?\.damaged-/.test(k)).map(k => disk[k].text);
+    expect(kept).toEqual(expect.arrayContaining(['', '[']));
+  });
+
+  it('43bp/43dn: a failed replacement never makes two damaged copies look like a new book', async () => {
+    for (let at = 1; at <= 8; at++) {
+      const s = load();
+      for (const k of Object.keys(disk)) delete disk[k];
+      const valid = (raw: string) => raw.startsWith('{');
+      disk['book.json'] = { text: '[' };
+      disk['book.json.old'] = { text: '' };
+      steps = 0;
+      killAt = at;
+      const replaced = await s.writeText('book.json', '{"ok":true}', valid).then(() => true, () => false);
+      killAt = 0;
+      if (!replaced) await expect(s.readText('book.json', valid)).rejects.toThrow();
+    }
+  });
+
+  it('43bu: a writable flag can be replaced after a refused read and the old bytes remain', async () => {
+    const s = load();
+    disk['flag'] = { text: '1:1', unreadable: true };
+    await s.writeText('flag', '0:2', raw => /^[01]/.test(raw));
+    expect(await s.readText('flag')).toBe('0:2');
+    expect(Object.entries(disk).some(([name, file]) => name !== 'flag' && file.text === '1:1')).toBe(true);
   });
 });
 
@@ -634,6 +1035,7 @@ describe('41b: a late check never undoes a newer answer', () => {
     await tick();
     await tick();
     kit.onPurchase!({ productId: 'app.plainbill.unlimited' });
+    kit.owned = true;
     kit.release!();
     expect(await r).toBe('restored');
     expect(u.isUnlimited()).toBe(true);
@@ -828,8 +1230,8 @@ describe('review 2: a late send can only mark the document it started with', () 
   });
 });
 
-describe('review 3: a found purchase always wins over an older or overlapping "not owned"', () => {
-  it('a Restore that finds it while a newer foreground check says no leaves Unlimited on', async () => {
+describe('43dq: older ownership answers do not override newer readings', () => {
+  it('a Restore that disagrees with a newer foreground check is asked again', async () => {
     const { u } = freshUnlock();
     await u.startUnlock();
     kit.release = undefined;
@@ -839,13 +1241,14 @@ describe('review 3: a found purchase always wins over an older or overlapping "n
     const release = kit.release!;
     kit.owned = false;
     await u.refresh();
+    const asked = kit.n!.asked.length;
     release([{ productId: 'app.plainbill.unlimited' }]);
-    expect(await r).toBe('restored');
-    expect(u.isUnlimited()).toBe(true);
-    expect(mockSecrets.unlimited).toMatch(/^1:[0-9]+$/);
+    expect(await r).toBe('failed');
+    expect(kit.n!.asked).toHaveLength(asked + 1);
+    expect(u.isUnlimited()).toBe(false);
   });
 
-  it('a slow check that finds it, overtaken by a newer "no", still unlocks', async () => {
+  it('a slow check that finds it, overtaken by a newer "no", is ignored', async () => {
     const { u } = freshUnlock();
     await u.startUnlock();
     kit.release = undefined;
@@ -857,7 +1260,7 @@ describe('review 3: a found purchase always wins over an older or overlapping "n
     await u.refresh();
     release([{ productId: 'app.plainbill.unlimited' }]);
     await slow;
-    expect(u.isUnlimited()).toBe(true);
+    expect(u.isUnlimited()).toBe(false);
   });
 
   it('a refund seen by a newer check than the purchase still locks it', async () => {
@@ -1255,19 +1658,19 @@ describe('Codex 1.0.2: sends, the unlock start and the price', () => {
     expect(u.isUnlimited()).toBe(false);
   });
 
-  it('C8b: an older ask answered with no product still counts when the newest ask could not reach the store', async () => {
+  it('43bq: only the newest price request counts, even when it failed', async () => {
     const { u } = freshUnlock();
     await u.startUnlock();
     expect(u._state().price).toBe('$4.99');
-    // The older ask's answer (no product) arrives only after the newer ask has failed to reach the store.
+    // The older request's price arrives after the newer request failed.
     let answerOlder!: () => void;
-    kit.products = new Promise(r => (answerOlder = () => r([]))) as unknown as [];
+    kit.products = new Promise(r => (answerOlder = () => r([{ id: 'app.plainbill.unlimited', displayPrice: '$3.99' }]))) as unknown as [];
     const asked = kit.n!.fetch;
     const older = u.loadPrice();
     while (kit.n!.fetch === asked) await tick();
     kit.products = 'throws';
     await u.loadPrice();
-    expect(u._state().price).toBe('$4.99');
+    expect(u._state().price).toBeNull();
     answerOlder();
     await older;
     expect(u._state()).toMatchObject({ price: null, product: 'failed' });
@@ -1316,12 +1719,12 @@ describe('Codex 1.0.2: sends, the unlock start and the price', () => {
     kit.products = [];
     await u.loadPrice();
     expect(u._state()).toMatchObject({ price: null, product: 'failed' });
-    // A store that cannot be reached at all still keeps the price already known.
+    // A store that cannot be reached clears an earlier price too.
     kit.products = undefined;
     await u.loadPrice();
     kit.products = 'throws';
     await u.loadPrice();
-    expect(u._state()).toMatchObject({ price: '$4.99', product: 'ready' });
+    expect(u._state()).toMatchObject({ price: null, product: 'failed' });
   });
 });
 

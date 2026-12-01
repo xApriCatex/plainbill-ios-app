@@ -30,6 +30,8 @@ it('speaks each warning once when it appears, even with two editing screens stac
   await set({ saveFailed: true });
   expect(say).toHaveBeenCalledTimes(2);
   await set({ loadFailed: true });
+  expect(say).toHaveBeenCalledTimes(2);
+  await set({ saveFailed: false });
   expect(say).toHaveBeenLastCalledWith(LOCKED);
   expect(say).toHaveBeenCalledTimes(3);
 });

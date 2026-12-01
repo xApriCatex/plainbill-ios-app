@@ -49,6 +49,8 @@ export default function DocScreen() {
   // The book this screen was opened in: after a restore its document counts as gone (rule 43cj).
   const era = useRef(openedIn(params, getState().era));
   const doc = useStore(s => (s.era === era.current ? s.data.docs.find(d => d.id === id) : undefined));
+  const ready = useStore(s => s.ready);
+  const loadFailed = useStore(s => s.loadFailed);
   const allItems = useStore(s => s.data.items);
   const clients = useStore(s => s.data.clients);
   const businessName = useStore(s => s.data.business.name);
@@ -78,8 +80,9 @@ export default function DocScreen() {
   if (!doc) {
     return (
       <View style={[styles.gone, { backgroundColor: c.bg }]}>
-        <Text style={[styles.body, { color: c.muted }]}>This document is gone.</Text>
-        <Button label="Back to the list" kind="secondary" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+        <SaveNote />
+        {ready && !loadFailed && <Text style={[styles.body, { color: c.muted }]}>This document is gone.</Text>}
+        {ready && <Button label="Back to the list" kind="secondary" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />}
       </View>
     );
   }
@@ -92,6 +95,7 @@ export default function DocScreen() {
   const from = doc.fromEstimateId != null ? getState().data.docs.find(d => d.id === doc.fromEstimateId) : undefined;
 
   const send = async () => {
+    if (getState().era !== era.current) return;
     const red = invalidReason(id);
     if (red) {
       haptic.no();
@@ -137,7 +141,7 @@ export default function DocScreen() {
           accessibilityLabel={who?.name.trim() ? `Client, ${who.name}` : 'Choose a client'}
           onPress={() => {
             touch();
-            router.push({ pathname: '/pick/[id]', params: { id: String(id) } });
+            router.push({ pathname: '/pick/[id]', params: { id: String(id), era: String(era.current) } });
           }}
           style={({ pressed }) => [styles.card, { backgroundColor: pressed ? c.photoBg : c.card, borderColor: c.line }]}>
           <View style={{ flex: 1 }}>
@@ -217,6 +221,7 @@ export default function DocScreen() {
               store.editItem(it.id, change);
             }}
             onRemove={() => {
+              if (getState().era !== era.current) return;
               touch();
               store.removeItem(it.id);
             }}

@@ -17,6 +17,7 @@ try {
 
 const CACHE_KEY = 'unlimited';
 const CACHE_FILE = 'unlimited.flag';
+const validCache = (raw: string) => /^[01](?::\d{1,15})?$/.test(raw.trim());
 let state: UnlockState = { status: 'checking', price: null, product: 'loading', busy: false, error: null };
 const listeners = new Set<() => void>();
 
@@ -49,7 +50,8 @@ export function isUnlimited() {
 // wins, so a refund written to one copy is never undone by an older "owned" in the other (APP-CHECKLIST rule 43bq).
 // A copy that did not take is written again, with its first time, at the next check. Writes run one at a time.
 let unremembered: string | null = null;
-let writes: Promise<unknown> = Promise.resolve();
+let keyWrites: Promise<unknown> = Promise.resolve();
+let fileWrites: Promise<unknown> = Promise.resolve();
 // Rule 43cm: each answer is stamped after the newest one seen, so a clock set back can never make a refund look
 // older than the "owned" it replaces.
 let lastStamp = 0;
@@ -63,16 +65,22 @@ const stampOf = (c: unknown) => {
 };
 function write(entry: string) {
   unremembered = entry;
-  const run = writes.then(async () => {
-    const file = writeText(CACHE_FILE, entry).then(
-      () => true,
-      () => false,
-    );
-    const [a, b] = await Promise.all([writeSecret(CACHE_KEY, entry).catch(() => false), file]);
+  const key = keyWrites.then(() => writeSecret(CACHE_KEY, entry)).catch(() => false);
+  const file = fileWrites.then(() => writeText(CACHE_FILE, entry, validCache)).then(() => true, () => false);
+  keyWrites = key;
+  fileWrites = file;
+  void Promise.all([key, file]).then(([a, b]) => {
     if (a && b && unremembered === entry) unremembered = null;
   });
-  writes = run.catch(() => undefined);
-  return run;
+  // A stuck entry in one queue must never block confirmation from the other copy.
+  return new Promise<boolean>(resolve => {
+    let failures = 0;
+    const saved = (ok: boolean) => {
+      if (ok || ++failures === 2) resolve(ok);
+    };
+    void soon(key, false).then(saved);
+    void soon(file, false).then(saved);
+  });
 }
 
 /** The newer of the two copies' answers ("1", "0"), or null when neither reads. Copies from before the time was kept
@@ -92,22 +100,32 @@ export function newestCopy(...copies: unknown[]): '1' | '0' | null {
 export const _unremembered = () => (unremembered ? (unremembered[0] as '1' | '0') : null);
 
 // True once StoreKit itself has said owned or not this session: from then on a late cached copy never changes access.
-let answered = false;
+let verdict: boolean | null = null;
+let possiblyOwned = true;
+let verdictVersion = 0;
 
-function grant() {
-  answered = true;
+function grant(kit: typeof IAP, purchases: IAP.Purchase[]) {
+  verdict = true;
+  verdictVersion++;
+  possiblyOwned = true;
   changes++;
   set({ status: 'owned', busy: false, error: null });
-  void remember('1');
+  return remember('1').then(async saved => {
+    if (!saved || verdict !== true) return;
+    await Promise.all(purchases.map(purchase =>
+      kit.finishTransaction({ purchase, isConsumable: false }).catch(() => undefined),
+    ));
+  });
 }
 
-/** A "not owned" answer from a check started at [seen]: locks again only if nothing changed since (rule 41b). */
-function notOwned(seen: number) {
-  if (seen !== changes || state.status !== 'owned') return;
-  // A refund or revoked family share removes it from the list: only then do we lock again.
-  changes++;
+function notOwned() {
+  const needsRecord = possiblyOwned;
+  verdict = false;
+  verdictVersion++;
+  possiblyOwned = false;
   set({ status: 'free' });
-  void remember('0');
+  // A failed launch read can conceal an owned record, even when the UI already shows Free.
+  if (needsRecord) return remember('0');
 }
 
 const NO_STORE = "Couldn't reach the App Store. Check your connection and try again.";
@@ -129,37 +147,39 @@ function failure(kit: typeof IAP, e: { code?: string; message?: string } | undef
   return e?.message || NO_STORE;
 }
 
-/** Asks StoreKit whether this Apple account owns Unlimited. True/false, or null when StoreKit could not answer. */
-async function owns(): Promise<boolean | null> {
+/** The active purchases for Unlimited, or null when StoreKit could not answer. */
+async function owns(): Promise<IAP.Purchase[] | null> {
   if (!iap) return null;
   try {
-    const owned = (await iap.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true })).filter(p => counts(p));
-    // A purchase whose finish failed earlier is finished here; finishing one twice is harmless.
-    for (const p of owned) void iap.finishTransaction({ purchase: p, isConsumable: false }).catch(() => undefined);
-    return owned.length > 0;
+    return (await iap.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true })).filter(counts);
   } catch {
     return null;
   }
 }
 
-// Bumped by every paid-access change and every new check (purchase, restore, refresh). An "owned" answer from any
-// check always counts: StoreKit saying the account owns it is never wrong in that direction. A "not owned" answer
-// (how a refund or revoked family share shows) counts only if nothing changed since that check started, so a late
-// or overlapping "not owned" never undoes a newer "owned" (APP-CHECKLIST rule 41b).
+// Each lookup and accepted verdict invalidates earlier answers.
 let changes = 0;
+let appEpoch = 0;
+let sheetVersion: number | null = null;
+
+async function checkAgain(kit: typeof IAP) {
+  const seen = ++changes;
+  const current = await soon(owns(), null);
+  if (!current || seen !== changes) return;
+  if (current.length) await grant(kit, current);
+  else await notOwned();
+}
 
 export async function refresh() {
   if (unremembered) void write(unremembered);
   const seen = ++changes;
-  if (!(await connect())) {
-    if (state.status === 'checking') set({ status: 'free' });
+  const found = (await connect()) && iap ? await owns() : null;
+  if (seen !== changes) return;
+  if (found && iap) {
+    if (found.length) await grant(iap, found);
+    else await notOwned();
     return;
   }
-  const yes = await owns();
-  if (yes !== null) answered = true;
-  if (yes) return grant();
-  if (seen !== changes) return;
-  if (yes === false) notOwned(seen);
   if (state.status === 'checking') set({ status: 'free' });
 }
 
@@ -176,10 +196,14 @@ function listen(kit: typeof IAP): boolean {
   try {
     bought = kit.purchaseUpdatedListener(async p => {
       if (!counts(p)) return;
-      grant();
-      try {
-        await kit.finishTransaction({ purchase: p, isConsumable: false });
-      } catch {}
+      const shown = sheetVersion;
+      sheetVersion = null;
+      if (shown !== null && shown !== verdictVersion && verdict === false) {
+        set({ busy: false });
+        await checkAgain(kit);
+        return;
+      }
+      await grant(kit, [p]);
     });
     kit.purchaseErrorListener(e => set({ busy: false, error: failure(kit, e) }));
   } catch {
@@ -190,6 +214,7 @@ function listen(kit: typeof IAP): boolean {
   }
   listening = true;
   AppState.addEventListener('change', s => {
+    appEpoch++;
     if (s !== 'active') return;
     void refresh();
     // The price is asked again on every return too, so a price Apple changed meanwhile is the one shown.
@@ -242,49 +267,49 @@ let startedOnce = false;
 export async function startUnlock() {
   if (startedOnce) return;
   startedOnce = true;
-  const seen = changes;
   // The remembered answer only fills the gap before the first check; anything newer wins. Of the two copies the one
   // written last counts: StoreKit's own answer follows and corrects it.
   // Each copy gets a short time to answer: one that never does is skipped, so the StoreKit check always starts. One
   // that answers later still counts, newest first, until StoreKit itself answers (a late refund record locks again).
   const keptP = readSecret(CACHE_KEY).catch(() => undefined);
-  const fileP = readText(CACHE_FILE).catch(() => null);
-  const [kept, file] = await Promise.all([soon(keptP, undefined), soon(fileP, null)]);
+  const fileP = readText(CACHE_FILE, validCache).catch(() => undefined);
+  const [kept, file] = await Promise.all([soon(keptP, undefined), soon(fileP, undefined)]);
   lastStamp = Math.max(lastStamp, stampOf(kept), stampOf(file));
-  if (newestCopy(kept, file) === '1' && seen === changes) set({ status: 'owned' });
-  if (kept === undefined || file === null) {
+  if (verdict === null) {
+    possiblyOwned = kept !== null || file !== null;
+    if (newestCopy(kept, file) === '1') set({ status: 'owned' });
+  }
+  if (kept === undefined || file === undefined) {
     void Promise.all([keptP, fileP]).then(([k, f]) => {
+      const later = Math.max(stampOf(k), stampOf(f));
+      const supersedesWrite = later > lastStamp;
       lastStamp = Math.max(lastStamp, stampOf(k), stampOf(f));
-      if (answered) return;
       const v = newestCopy(k, f);
+      if (verdict !== null) {
+        if (supersedesWrite && v !== null && (v === '1') !== verdict) void remember(verdict ? '1' : '0');
+        return;
+      }
       if (v === '1' && state.status !== 'owned') set({ status: 'owned' });
       if (v === '0' && state.status === 'owned') set({ status: 'free' });
     });
   }
   await refresh();
-  await loadPrice();
+  if (!priceAsks) await loadPrice();
 }
 
-// Asked again on every opening of the sheet and every return to the app. Only the newest ask is shown, and one that
-// fails keeps the price already known instead of hiding it.
 let priceAsks = 0;
-// The newest ask the store has answered (with or without the product): an older answer never overrides a newer one,
-// and an ask that failed to reach the store never hides an answer that did.
-let priceAnswered = 0;
 export async function loadPrice() {
   const ask = ++priceAsks;
   const failed = () => {
-    if (ask === priceAsks && !state.price) set({ product: 'failed' });
+    if (ask === priceAsks) set({ price: null, product: 'failed' });
   };
-  if (!state.price) set({ product: 'loading' });
+  set({ price: null, product: 'loading' });
   if (!(await connect()) || !iap) return failed();
   try {
     const found = ((await iap.fetchProducts({ skus: [SKU], type: 'in-app' })) ?? []) as { id: string; displayPrice: string }[];
     const p = found.find(f => f.id === SKU);
-    if (ask < priceAnswered) return;
-    priceAnswered = ask;
-    // The store answered without the product (taken off sale, say): the old price goes with Buy, never kept on show.
-    if (!p) return set({ price: null, product: 'failed' });
+    if (ask !== priceAsks) return;
+    if (!p?.displayPrice) return failed();
     set({ price: p.displayPrice, product: 'ready' });
   } catch {
     failed();
@@ -292,7 +317,16 @@ export async function loadPrice() {
 }
 
 export async function buy() {
-  if (state.busy) return;
+  if (state.busy || isUnlimited()) return;
+  if (state.product === 'failed') {
+    set({ error: null });
+    await loadPrice();
+    if (state.price === null) set({ error: NO_STORE });
+    return;
+  }
+  if (state.product !== 'ready') return;
+  const ask = priceAsks;
+  const foreground = appEpoch;
   set({ busy: true, error: null });
   if (!(await connect()) || !iap) {
     set({ busy: false, error: NO_STORE });
@@ -300,11 +334,14 @@ export async function buy() {
   }
   // Rule 43l: asked again at the moment of buying. An account that already owns it is unlocked, never charged
   // twice, and a person who has left the app gets no purchase sheet in the background.
-  if (await owns()) return grant();
-  if (AppState.currentState !== 'active') {
+  const seen = ++changes;
+  const found = await owns();
+  if (seen === changes && found?.length) return grant(iap, found);
+  if (seen !== changes || ask !== priceAsks || isUnlimited() || AppState.currentState !== 'active' || foreground !== appEpoch) {
     set({ busy: false });
     return;
   }
+  sheetVersion = verdictVersion;
   try {
     await iap.requestPurchase({ request: { apple: { sku: SKU } }, type: 'in-app' });
   } catch (e) {
@@ -324,7 +361,7 @@ export function restore(): Promise<RestoreResult> {
 async function doRestore(): Promise<RestoreResult> {
   set({ busy: true, error: null });
   try {
-    const seen = ++changes;
+    ++changes;
     if (!(await connect()) || !iap) return 'failed';
     let synced = true;
     try {
@@ -332,18 +369,18 @@ async function doRestore(): Promise<RestoreResult> {
     } catch {
       synced = false;
     }
-    const yes = await owns();
-    if (yes !== null) answered = true;
-    if (yes) {
-      grant();
-      return 'restored';
+    const seen = ++changes;
+    const found = await owns();
+    if (seen !== changes) {
+      if (found && (found.length > 0) !== isUnlimited()) await checkAgain(iap);
+      return isUnlimited() ? 'restored' : 'failed';
     }
-    // A newer change came in meanwhile (a purchase, say): report what is true now.
-    if (seen !== changes && isUnlimited()) return 'restored';
-    // Apple's "not owned" is applied exactly as a background check applies it, so the message and the plan agree.
-    if (yes === false) notOwned(seen);
-    // Only say "none found" when Apple actually answered.
-    return yes === false && synced && !isUnlimited() ? 'none' : 'failed';
+    if (found?.length) {
+      await grant(iap, found);
+      return isUnlimited() ? 'restored' : 'failed';
+    }
+    if (found) await notOwned();
+    return isUnlimited() ? 'restored' : found && synced ? 'none' : 'failed';
   } finally {
     set({ busy: false });
   }

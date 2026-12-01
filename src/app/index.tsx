@@ -14,7 +14,7 @@ import { useStore } from '@/lib/store';
 import { useUnlock } from '@/lib/unlock';
 import { notify } from '@/ui/ask';
 import { Button } from '@/ui/Button';
-import { readAgain } from '@/ui/SaveNote';
+import { SaveNote } from '@/ui/SaveNote';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
 import { Est, est, usesQuote } from '@/lib/words';
@@ -34,6 +34,7 @@ export default function Home() {
   const [tab, setTab] = useState<Tab>('INV');
   const ready = useStore(s => s.ready);
   const loadFailed = useStore(s => s.loadFailed);
+  const allowanceUnread = useStore(s => s.allowanceUnread);
   const repaired = useStore(s => s.repaired);
   const docs = useStore(s => s.data.docs);
   const items = useStore(s => s.data.items);
@@ -64,7 +65,7 @@ export default function Home() {
   const create = () =>
     oncePerBurst(`new:${tab}`, () => {
       haptic.decide();
-      if (tab === 'CLIENTS') router.push({ pathname: '/client/[id]', params: { id: String(store.createClient()), fresh: '1' } });
+      if (tab === 'CLIENTS') router.push({ pathname: '/client/[id]', params: { id: String(store.createClient()), era: String(store.getState().era), fresh: '1' } });
       else {
         if (!store.numbersLeft(tab as Kind)) {
           haptic.no();
@@ -94,15 +95,7 @@ export default function Home() {
           );
         })}
       </View>
-      {loadFailed && (
-        <View style={[styles.banner, { backgroundColor: c.banner }]}>
-          <Text style={[styles.bannerText, { color: c.text }]}>
-            Plainbill could not read its saved data, so it is leaving that file untouched and not saving over it. Restore
-            a backup in My business, or contact apricate00@gmail.com.
-          </Text>
-          <Button label="Try again" kind="secondary" onPress={() => void readAgain()} hint="Reads the saved data again" />
-        </View>
-      )}
+      <SaveNote />
       {repaired > 0 && !loadFailed && (
         <View style={[styles.banner, { backgroundColor: c.banner, gap: 10 }]}>
           <Text style={[styles.bannerText, { color: c.text }]}>{repairNote(repaired)}</Text>
@@ -119,7 +112,7 @@ export default function Home() {
           </Text>
         </Pressable>
       )}
-      {tab === 'INV' && !unlimited && (
+      {tab === 'INV' && !unlimited && !allowanceUnread && (
         <Text style={[styles.quota, { color: c.muted }]}>
           {Math.min(sentThisMonth, FREE_PER_MONTH)} of {FREE_PER_MONTH} free invoices sent this month. {Est}s are always free.
         </Text>
@@ -152,7 +145,7 @@ export default function Home() {
           renderItem={({ item: p }) => {
             const sub = [p.email, p.phone].filter(s => s.trim()).join('  ·  ');
             return (
-              <Row onPress={() => router.push({ pathname: '/client/[id]', params: { id: String(p.id) } })}>
+              <Row onPress={() => router.push({ pathname: '/client/[id]', params: { id: String(p.id), era: String(store.getState().era) } })}>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.main, { color: c.text }]} numberOfLines={one}>
                     {p.name.trim() || '(no name)'}

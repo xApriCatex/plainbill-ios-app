@@ -43,31 +43,106 @@ async function readOne(name: string): Promise<string | null> {
   throw failure;
 }
 
-export async function readText(name: string): Promise<string | null> {
-  // The main file is the truth whenever it is there: the previous copy is read only when the main file is missing
-  // (the app was stopped between the two steps of a save). A main file that cannot be read throws, so the store locks
-  // saving; it never opens the older copy instead and then saves that over the newer book (APP-CHECKLIST rule 9).
-  const main = await readOne(name);
-  if (main !== null) return main;
-  return await readOne(`${name}.old`);
+const fileJobs = new Map<string, Promise<unknown>>();
+
+function inOrder<T>(name: string, job: () => Promise<T>): Promise<T> {
+  const run = (fileJobs.get(name) ?? Promise.resolve()).then(job);
+  fileJobs.set(name, run.catch(() => undefined));
+  return run;
+}
+
+type Validator = (text: string) => boolean;
+
+async function archive(name: string, raw: string, move: boolean) {
+  for (let n = 0; ; n++) {
+    const copy = `${name}.damaged-${n}`;
+    const before = await readOne(copy);
+    if (before === null) {
+      if (move) await new File(Paths.document, name).move(new File(Paths.document, copy));
+      else await swapText(copy, raw);
+      return;
+    }
+    if (!move && before === raw) return;
+  }
+}
+
+export async function readText(name: string, valid?: Validator): Promise<string | null> {
+  // Reads overlap so a retry can escape a stalled read. Moves and archives share the writer's queue.
+  const before = fileJobs.get(name);
+  if (before) await before;
+  const damaged: { name: string; raw: string }[] = [];
+  for (const path of [name, `${name}.swap`, `${name}.old`]) {
+    // An I/O failure does not establish corruption. Leave both copies untouched in that case.
+    const raw = await readOne(path);
+    if (fileJobs.get(name) !== before) return readText(name, valid);
+    if (raw === null) continue;
+    if (valid && !valid(raw)) {
+      damaged.push({ name: path, raw });
+      continue;
+    }
+    if (damaged.length) await inOrder(name, async () => {
+      for (const copy of damaged) await archive(copy.name, copy.raw, true);
+    });
+    return raw;
+  }
+  if (!damaged.length) return null;
+  await inOrder(name, async () => {
+    await Promise.allSettled(damaged.map(copy => archive(copy.name, copy.raw, false)));
+  });
+  throw new Error(`Damaged saved file: ${name}`);
 }
 
 /** Writes a temporary file, moves the current file aside, swaps the new one in, then drops the old one. Whenever
  *  the app is stopped, either the main file or the ".old" copy is complete, and readText falls back to the copy.
  *  Throws when the write fails (a full phone, say), so the caller can keep the change and try again. */
-export async function writeText(name: string, text: string): Promise<void> {
+export function writeText(name: string, text: string, valid?: Validator): Promise<void> {
+  return inOrder(name, () => swapText(name, text, valid));
+}
+
+async function swapText(name: string, text: string, valid?: Validator): Promise<void> {
+  const oldName = `${name}.old`;
+  const swapName = `${name}.swap`;
+  const existing = (path: string) => readOne(path).catch(() => undefined);
+  const [main, spare, held] = await Promise.all([
+    valid ? existing(name) : null,
+    existing(oldName),
+    existing(swapName),
+  ]);
+  if (valid) {
+    if (typeof spare === 'string' && !valid(spare)) await archive(oldName, spare, false);
+    if (typeof held === 'string' && !valid(held)) await archive(swapName, held, false);
+    if (typeof main === 'string' && !valid(main)) {
+      const goodSpare = [spare, held].some(raw => typeof raw === 'string' && valid(raw));
+      // Without a healthy fallback, leave a damaged record in the recovery path until the new file commits.
+      await archive(name, main, goodSpare);
+    }
+  }
   const tmp = new File(Paths.document, `${name}.tmp`);
   if (tmp.exists) tmp.delete();
   tmp.create();
   await tmp.write(text);
   const f = new File(Paths.document, name);
-  const old = new File(Paths.document, `${name}.old`);
-  if (f.exists) {
-    if (old.exists) old.delete();
-    await f.move(old);
+  const old = new File(Paths.document, oldName);
+  const swap = new File(Paths.document, swapName);
+  let keepOld = spare === undefined;
+  let keepSwap = held === undefined;
+  if (f.exists || main === undefined) {
+    if (swap.exists || keepSwap) await archive(swapName, held ?? '', true);
+    if (old.exists || keepOld) {
+      await f.move(swap);
+      keepSwap = main === undefined;
+    } else {
+      await f.move(old);
+      keepOld = main === undefined;
+      keepSwap = false;
+    }
   }
   await tmp.move(new File(Paths.document, name));
-  if (old.exists) old.delete();
+  // The commit is complete. A leftover spare is safe to retry on the next write.
+  try {
+    if (!keepOld && old.exists) old.delete();
+    if (!keepSwap && swap.exists) swap.delete();
+  } catch {}
 }
 
 // A keychain call that never answers (the phone locked mid-call, say) counts as a failed one after this long, so it
@@ -113,7 +188,8 @@ async function readSecretTries(key: string, gaveUp: () => boolean): Promise<stri
 
 /** True once the keychain has it. */
 export function writeSecret(key: string, value: string): Promise<boolean> {
-  return limited(gaveUp => writeSecretTries(key, value, gaveUp), false);
+  // Keep the in-flight native operation in the queue even after the caller times out.
+  return limited(gaveUp => inOrder(`keychain:${key}`, () => writeSecretTries(key, value, gaveUp)), false);
 }
 
 async function writeSecretTries(key: string, value: string, gaveUp: () => boolean): Promise<boolean> {

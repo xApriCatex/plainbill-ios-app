@@ -11,7 +11,12 @@ export function monthOf(now: Date): string {
 /** Keys "2026-11:INV-0004". */
 export type Sent = readonly string[];
 
+const EXHAUSTED = '!allowance-exhausted';
+
+export const exhausted = (month: string) => `${month}:${EXHAUSTED}`;
+
 export function sentIn(sent: Sent, month: string): number {
+  if (sent.includes(exhausted(month))) return FREE_PER_MONTH;
   return sent.filter(k => k.startsWith(`${month}:`)).length;
 }
 
@@ -56,7 +61,10 @@ export function paywallTitle(limit: boolean, unlimited: boolean, sent: Sent, now
  *  month, so two phones' histories never charge one invoice twice). */
 export function merge(...lists: readonly (readonly string[])[]): string[] {
   const first = new Map<string, string>();
-  for (const k of lists.flat().slice().sort()) if (!first.has(k.slice(8))) first.set(k.slice(8), k);
+  for (const k of lists.flat().slice().sort()) {
+    const identity = k.slice(8) === EXHAUSTED ? k : k.slice(8);
+    if (!first.has(identity)) first.set(identity, k);
+  }
   return [...first.values()];
 }
 
@@ -70,4 +78,10 @@ export function parseSent(raw: string | null): string[] {
   } catch {
     return [];
   }
+}
+
+/** Preserves readable send identities while detecting any damage to the saved allowance. */
+export function inspectSent(v: unknown): { held: string[]; damaged: boolean } {
+  const held = Array.isArray(v) ? v.filter((k): k is string => isSentKey(k) && !k.startsWith('0000-')) : [];
+  return { held, damaged: !Array.isArray(v) || held.length !== v.length || merge(held).length !== held.length };
 }

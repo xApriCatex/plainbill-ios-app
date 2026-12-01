@@ -14,6 +14,7 @@ import { Est } from '@/lib/words';
 import { buy, clearError, loadPrice, PRIVACY, restore, type RestoreResult, useUnlock } from '@/lib/unlock';
 import { Button } from '@/ui/Button';
 import { Icon } from '@/ui/Icon';
+import { SaveNote } from '@/ui/SaveNote';
 import { haptic, useColors } from '@/ui/theme';
 
 export default function Unlock() {
@@ -25,7 +26,8 @@ export default function Unlock() {
   const limit = useLocalSearchParams<{ limit?: string }>().limit === '1';
   useStore(s => s.month); // re-render when the month turns
   const sent = useStore(s => s.sent);
-  const { title, usedUp } = paywallTitle(limit, unlimited, sent, new Date());
+  const allowanceUnread = useStore(s => s.allowanceUnread);
+  const { title, usedUp } = paywallTitle(limit && !allowanceUnread, unlimited, sent, new Date());
 
   useEffect(() => {
     void loadPrice();
@@ -59,9 +61,10 @@ export default function Unlock() {
         <Text style={[styles.title, { color: c.text }]} accessibilityRole="header">
           {title}
         </Text>
+        <SaveNote />
         {usedUp && (
           <Text style={[styles.lead, { color: c.text }]}>
-            You have sent {FREE_PER_MONTH} invoices this month. Free sends start again on {refill}.
+            Free invoice sends start again on {refill}.
           </Text>
         )}
         {!unlimited && (
@@ -90,7 +93,7 @@ export default function Unlock() {
             {price ? (
               <Button label={`Get Unlimited · ${price}`} busy={busy} onPress={buy} />
             ) : product === 'failed' ? (
-              <Button label="Try again" kind="secondary" onPress={loadPrice} hint="Asks the App Store for the price again" />
+              <Button label="Try price again" kind="secondary" onPress={loadPrice} hint="Asks the App Store for the price again" />
             ) : (
               <Button label="Getting the price…" busy onPress={() => {}} />
             )}

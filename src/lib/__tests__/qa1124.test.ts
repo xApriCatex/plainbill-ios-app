@@ -397,7 +397,7 @@ describe('H6: a missing logo file stops the backup', () => {
 });
 
 // ---------- H7: only real counted-send entries count ----------
-describe('H7: a malformed counted-send entry never uses up a free send', () => {
+describe('43bn: a malformed counted-send record is repaired as exhausted', () => {
   it('blank numbers and impossible months are not counted', async () => {
     const sends = require('../sends') as typeof import('../sends');
     const month = sends.monthOf(new Date());
@@ -408,7 +408,7 @@ describe('H7: a malformed counted-send entry never uses up a free send', () => {
     mockSecrets.sent = JSON.stringify([`${month}:`, `${month}: `, `${month}:INV-0001`]);
     const { store } = app();
     await store.init();
-    expect(store.getState().sent).toEqual([`${month}:INV-0001`]);
+    expect(store.getState().sent).toEqual([`${month}:!allowance-exhausted`, `${month}:INV-0001`]);
     expect(() => store.readBackupText(backupOf(store, [`${month}:`]))).toThrow(/counted invoices/);
   });
 });
@@ -427,7 +427,7 @@ describe('H8: the used-up message goes when the month turns', () => {
 
 // ---------- M1: the price is asked for again ----------
 describe('M1: the paywall shows the price Apple has now', () => {
-  it('a changed price replaces the old one; a failed ask keeps it', async () => {
+  it('a changed price replaces the old one; a failed ask clears it', async () => {
     const { u } = app();
     await u.startUnlock();
     expect(u._state().price).toBe('$4.99');
@@ -436,7 +436,7 @@ describe('M1: the paywall shows the price Apple has now', () => {
     expect(u._state().price).toBe('$5.99');
     mockKit.products = 'throws';
     await u.loadPrice();
-    expect(u._state()).toMatchObject({ price: '$5.99', product: 'ready' });
+    expect(u._state()).toMatchObject({ price: null, product: 'failed' });
   });
 });
 

@@ -57,7 +57,7 @@ export default function Layout() {
           name="client/[id]"
           options={({ route }) => {
             const id = idOf(route.params);
-            const known = clients.some(x => x.id === id);
+            const known = openedIn(route.params, era) === era && clients.some(x => x.id === id);
             return { title: 'Client', headerRight: known ? () => <ClientDelete id={id} /> : undefined };
           }}
         />

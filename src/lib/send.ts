@@ -49,7 +49,8 @@ function share(uri: string, name: string, title: string): Promise<boolean> {
 }
 
 async function sendOne(docId: number, tappedEra: number): Promise<Outcome> {
-  await reloadSentIfNeeded();
+  if (isUnlimited()) void reloadSentIfNeeded();
+  else await reloadSentIfNeeded();
   await restoreSettled();
   if (getState().era !== tappedEra) return { result: 'failed', message: 'Your data was replaced by a restore, so nothing was sent. Open the document and send it again.' };
   const data = getState().data;
@@ -73,11 +74,14 @@ async function sendOne(docId: number, tappedEra: number): Promise<Outcome> {
   // The month is read once (rule 43t): a share sheet left open over the turn of the month charges the month it was
   // checked against, never the next one.
   const checkedAt = new Date();
+  const checkAllowance = (): Outcome | null => {
+    if (doc.kind !== 'INV' || isUnlimited()) return null;
+    if (!sentKnown()) return { result: 'failed', message: 'The phone would not let Plainbill read its count of free invoices. Unlock the phone and try again.' };
+    return canSend(doc.number, false, checkedAt) ? null : { result: 'limit' };
+  };
   // A free send needs the count: a keychain still unreadable after asking again could hide the month's sends.
-  if (doc.kind === 'INV' && !isUnlimited() && !sentKnown()) {
-    return { result: 'failed', message: 'The phone would not let Plainbill read its count of free invoices. Unlock the phone and try again.' };
-  }
-  if (doc.kind === 'INV' && !canSend(doc.number, isUnlimited(), checkedAt)) return { result: 'limit' };
+  const initialAllowance = checkAllowance();
+  if (initialAllowance) return initialAllowance;
   try {
     // Never send a PDF whose invoice and number are not safely on the phone.
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save this invoice, so it was not sent. Free up some space and try again.' };
@@ -85,10 +89,14 @@ async function sendOne(docId: number, tappedEra: number): Promise<Outcome> {
     const uri = await pdfFile(html, fileName(doc, data.business.name));
     // Access is asked again at the last moment before the sheet (a refund while the PDF was being made counts), against
     // the same month as the first check.
-    if (doc.kind === 'INV' && !canSend(doc.number, isUnlimited(), checkedAt)) return { result: 'limit' };
+    await restoreSettled();
+    if (!same() || getState().loadFailed) return { result: 'failed', message: 'This document changed while the PDF was being made. Open it and send it again.' };
+    const allowance = checkAllowance();
+    if (allowance) return allowance;
     const shared = await share(uri, fileName(doc, data.business.name), shareTitle(doc, data.business.name));
     if (!shared) return { result: 'closed' };
-    sentThisSession.add(docId);
+    await restoreSettled();
+    if (same()) sentThisSession.add(docId);
     // A draft that has gone to the client is sent (its client details are kept as they were), written at once so
     // the app being closed straight after cannot leave it a draft. Only if it is still the same document.
     if (same()?.status === 'DRAFT') setStatus(docId, 'SENT');

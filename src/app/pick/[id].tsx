@@ -1,14 +1,16 @@
 // Choose the client for one document: a saved one, a new one, or none.
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { oncePerBurst } from '@/lib/burst';
+import { openedIn } from '@/lib/model';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
 import { Button } from '@/ui/Button';
 import { Icon } from '@/ui/Icon';
+import { SaveNote } from '@/ui/SaveNote';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
 
@@ -17,8 +19,12 @@ export default function Pick() {
   const c = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const id = Number(useLocalSearchParams<{ id: string }>().id);
-  const exists = useStore(s => s.data.docs.some(d => d.id === id));
+  const params = useLocalSearchParams<{ id: string }>();
+  const id = Number(params.id);
+  const [era] = useState(() => openedIn(params, store.getState().era));
+  const exists = useStore(s => s.era === era && s.data.docs.some(d => d.id === id));
+  const ready = useStore(s => s.ready);
+  const loadFailed = useStore(s => s.loadFailed);
   const current = useStore(s => s.data.docs.find(d => d.id === id)?.clientId ?? null);
   const clients = useStore(s => s.data.clients);
   const people = useMemo(
@@ -27,7 +33,12 @@ export default function Pick() {
   );
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const stillOpen = () => {
+    const s = store.getState();
+    return s.era === era && s.data.docs.some(d => d.id === id);
+  };
   const pick = (clientId: number | null) => {
+    if (!stillOpen() || (clientId !== null && !store.getState().data.clients.some(c => c.id === clientId))) return;
     store.setClient(id, clientId);
     haptic.edge();
     close();
@@ -61,8 +72,9 @@ export default function Pick() {
   if (!exists) {
     return (
       <View style={[styles.gone, { backgroundColor: c.bg }]}>
-        <Text style={[styles.sub, { color: c.muted }]}>This document is gone.</Text>
-        <Button label="Back to the list" kind="secondary" onPress={close} />
+        <SaveNote />
+        {ready && !loadFailed && <Text style={[styles.sub, { color: c.muted }]}>This document is gone.</Text>}
+        {ready && <Button label="Back to the list" kind="secondary" onPress={close} />}
       </View>
     );
   }
@@ -76,15 +88,17 @@ export default function Pick() {
         contentContainerStyle={{ paddingTop: 12, paddingBottom: 24 + insets.bottom }}
         ListHeaderComponent={
           <>
+            <SaveNote />
             {row(
               'new',
               '+ New client',
               false,
               () =>
                 oncePerBurst('new:CLIENTS', () => {
+                  if (!stillOpen()) return;
                   const cid = store.createClient();
                   store.setClient(id, cid);
-                  router.replace({ pathname: '/client/[id]', params: { id: String(cid), fresh: '1' } });
+                  router.replace({ pathname: '/client/[id]', params: { id: String(cid), era: String(era), fresh: '1' } });
                 }),
               undefined,
               true,

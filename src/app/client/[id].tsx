@@ -1,8 +1,9 @@
 // One saved client. Saved as typed; a new client left blank is thrown away on leaving.
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { openedIn } from '@/lib/model';
 import { sameNameAs } from '@/lib/ops';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
@@ -16,23 +17,31 @@ export default function ClientScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string; fresh?: string }>();
   const id = Number(params.id);
-  const client = useStore(s => s.data.clients.find(x => x.id === id));
+  const era = useRef(openedIn(params, store.getState().era));
+  const ready = useStore(s => s.ready);
+  const loadFailed = useStore(s => s.loadFailed);
+  const client = useStore(s => s.era === era.current ? s.data.clients.find(x => x.id === id) : undefined);
   const docCount = useStore(s => s.data.docs.filter(d => d.clientId === id).length);
   const twin = useStore(s => sameNameAs(s.data, id)?.name);
 
   // Leaving tidies the name, and joins this client into one of the same name (rule 40y).
-  useEffect(() => () => store.leaveClient(id), [id]);
+  useEffect(() => () => {
+    if (store.getState().era === era.current) store.leaveClient(id);
+  }, [id]);
 
   if (!client) {
     return (
       <View style={[styles.gone, { backgroundColor: c.bg }]}>
-        <Text style={[styles.body, { color: c.muted }]}>This client is gone.</Text>
-        <Button label="Back" kind="secondary" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+        <SaveNote />
+        {ready && !loadFailed && <Text style={[styles.body, { color: c.muted }]}>This client is gone.</Text>}
+        {ready && <Button label="Back" kind="secondary" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />}
       </View>
     );
   }
 
-  const edit = (change: Parameters<typeof store.editClient>[1]) => store.editClient(id, change);
+  const edit = (change: Parameters<typeof store.editClient>[1]) => {
+    if (store.getState().era === era.current) store.editClient(id, change);
+  };
 
   return (
     <ScrollView

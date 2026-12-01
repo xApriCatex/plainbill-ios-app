@@ -15,10 +15,9 @@ export async function saveLogo(base64: string, ext: string): Promise<string> {
 
 export function deleteLogo(name: string | null) {
   if (!name) return;
-  try {
-    const f = new File(Paths.document, name);
-    if (f.exists) f.delete();
-  } catch {}
+  const folder = new Directory(Paths.document);
+  const file = folder.list().find(entry => entry instanceof File && entry.name === name);
+  file?.delete();
 }
 
 /**

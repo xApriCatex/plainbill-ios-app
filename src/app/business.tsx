@@ -53,6 +53,7 @@ export default function BusinessScreen() {
       : 'A three-letter code, like USD';
 
   const pickLogo = async () => {
+    const { era, data } = store.getState();
     setBusy('logo');
     try {
       const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
@@ -64,6 +65,8 @@ export default function BusinessScreen() {
         base64: true,
       });
       if (!out.base64) throw new Error('no picture data');
+      const now = store.getState();
+      if (now.era !== era || now.data.business.logo !== data.business.logo) return;
       // Rule 43s: the success tap only when the logo is saved; a failed save shows the not-saved banner instead.
       if (await store.setLogo(out.base64, 'png')) haptic.done();
       else haptic.no();
@@ -98,6 +101,7 @@ export default function BusinessScreen() {
         notify('Nothing was restored', e instanceof Error ? e.message : String(e));
         return;
       }
+      const before = store.getState().data;
       const yes = await confirm(
         'Replace what is on this phone?',
         `The backup has ${contents.summary}. Everything Plainbill holds on this phone now will be replaced by it. If you are not sure, make a backup of this phone first.${contents.note ? `\n\n${contents.note}` : ''}`,
@@ -105,6 +109,10 @@ export default function BusinessScreen() {
         true,
       );
       if (!yes) return;
+      if (store.getState().data !== before) {
+        notify('Your data changed', 'Try again to review the backup before replacing your current data.');
+        return;
+      }
       await store.restore(contents);
       setCurrency(store.getState().data.business.currency);
       haptic.done();

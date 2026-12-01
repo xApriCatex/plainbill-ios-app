@@ -7,12 +7,19 @@ function ls(): Storage {
   return localStorage;
 }
 
-export async function readText(name: string): Promise<string | null> {
-  return ls().getItem(`file:${name}`);
+export async function readText(name: string, valid?: (text: string) => boolean): Promise<string | null> {
+  const raw = ls().getItem(`file:${name}`);
+  if (raw !== null && valid && !valid(raw)) {
+    ls().setItem(`file:${name}.damaged`, raw);
+    throw new Error(`Damaged saved file: ${name}`);
+  }
+  return raw;
 }
 
 /** Throws when the write fails, like the phone version. */
-export async function writeText(name: string, text: string): Promise<void> {
+export async function writeText(name: string, text: string, valid?: (text: string) => boolean): Promise<void> {
+  const previous = ls().getItem(`file:${name}`);
+  if (previous !== null && valid && !valid(previous)) ls().setItem(`file:${name}.damaged`, previous);
   ls().setItem(`file:${name}`, text);
 }
 

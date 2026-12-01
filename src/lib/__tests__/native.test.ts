@@ -518,6 +518,7 @@ describe('Unlimited on the phone', () => {
   it.each(['refresh', 'restore'] as const)('41b: an "owned" from %s is not lost to a newer check that could not reach the store', async how => {
     const { u, SKU } = freshUnlock();
     await u.startUnlock();
+    kit.release = undefined;
     kit.owned = 'hang';
     const old = u[how]();
     while (!kit.release) await tick();
@@ -532,14 +533,15 @@ describe('Unlimited on the phone', () => {
   it('41b: an older "owned" leaves a newer check free to say the purchase was refunded', async () => {
     const { u, SKU } = freshUnlock();
     await u.startUnlock();
+    kit.release = undefined;
     kit.owned = 'hang';
     const old = u.refresh();
     while (!kit.release) await tick();
     const arriveOld = kit.release;
     kit.release = undefined;
     const newer = u.refresh();
-    while (!kit.release) await tick();
-    const arriveNew = kit.release as NonNullable<typeof kit.release>;
+    while (!(kit as Kit).release) await tick();
+    const arriveNew = (kit as Kit).release!;
     arriveOld([{ productId: SKU }]);
     await old;
     arriveNew([]);

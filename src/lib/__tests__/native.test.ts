@@ -474,7 +474,7 @@ describe('Unlimited on the phone', () => {
     kit.owned = 'hang';
     const old = u.refresh();
     while (!kit.release) await tick();
-    const arrive = kit.release;
+    const arrive = (kit as Kit).release!;
     kit.owned = false;
     await u.refresh();
     arrive([{ productId: SKU }]);
@@ -522,7 +522,7 @@ describe('Unlimited on the phone', () => {
     kit.owned = 'hang';
     const old = u[how]();
     while (!kit.release) await tick();
-    const arrive = kit.release;
+    const arrive = (kit as Kit).release!;
     kit.owned = 'throws';
     await u.refresh();
     arrive([{ productId: SKU }]);
@@ -537,7 +537,7 @@ describe('Unlimited on the phone', () => {
     kit.owned = 'hang';
     const old = u.refresh();
     while (!kit.release) await tick();
-    const arriveOld = kit.release;
+    const arriveOld = (kit as Kit).release!;
     kit.release = undefined;
     const newer = u.refresh();
     while (!(kit as Kit).release) await tick();

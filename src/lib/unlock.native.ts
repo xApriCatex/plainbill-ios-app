@@ -137,7 +137,8 @@ function notOwned() {
   }
   // APP-CHECKLIST 43bu as amended by 43gm: a copy that could not be read may hold the purchase, and a stamped "0" would
   // outrank it at every later offline launch. "Not owned" is shown, and recorded at the first check after it reads.
-  if (unreadCopy) return;
+  if (unreadCopy) { zeroUnrecorded = true; return; }
+  zeroUnrecorded = false;
   return remember('0');
 }
 
@@ -145,6 +146,9 @@ function notOwned() {
 let readsOut = false;
 let zeroOwed = false;
 let unreadCopy = false; // a launch read of a saved copy failed (not merely slow)
+// A "not owned" was shown but not recorded because a copy could not be read: a paid copy that answers later is checked
+// with the store again, never overwritten by that answer (Codex 1.0.3 re-read 2).
+let zeroUnrecorded = false;
 const LATE_READ_MS = 8000;
 function settleOwed(late: '1' | '0' | null) {
   if (!zeroOwed) return;
@@ -156,6 +160,7 @@ function settleOwed(late: '1' | '0' | null) {
       if (!answered && verdict === false && !zeroOwed) set({ status: 'owned' });
     });
   } else if (!unreadCopy) void remember('0');
+  else zeroUnrecorded = true;
 }
 
 const NO_STORE = "Couldn't reach the App Store. Check your connection and try again.";
@@ -347,6 +352,11 @@ export async function startUnlock() {
       lastStamp = Math.max(lastStamp, stampOf(k), stampOf(f));
       const v = newestCopy(k, f);
       if (zeroOwed) return settleOwed(v);
+      if (verdict === false && zeroUnrecorded && v === '1') {
+        zeroUnrecorded = false;
+        zeroOwed = true;
+        return settleOwed(v);
+      }
       if (verdict !== null) {
         if (supersedesWrite && v !== null && (v === '1') !== verdict) void remember(verdict ? '1' : '0');
         return;

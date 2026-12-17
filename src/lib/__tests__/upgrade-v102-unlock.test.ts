@@ -16,6 +16,8 @@ let mockKeychainBroken = false;
 let mockKeychainDelay = 0;
 /** File reads of this name never answer. */
 let mockStalledFile: string | null = null;
+/** File reads of this name answer only after this long. */
+let mockSlowFile: { name: string; ms: number } | null = null;
 
 jest.mock('expo-file-system', () => {
   class File {
@@ -28,6 +30,7 @@ jest.mock('expo-file-system', () => {
     }
     async text() {
       if (mockStalledFile === this.name) return new Promise<string>(() => {});
+      if (mockSlowFile?.name === this.name) await new Promise(r => setTimeout(r, mockSlowFile!.ms));
       if (!(this.name in mockDisk)) throw new Error(`no such file ${this.name}`);
       return mockDisk[this.name];
     }
@@ -102,6 +105,7 @@ function wipe() {
   mockKeychainBroken = false;
   mockKeychainDelay = 0;
   mockStalledFile = null;
+  mockSlowFile = null;
   mockStoreNext = [];
 }
 
@@ -262,6 +266,27 @@ describe('Codex 1.0.3 read: one empty StoreKit answer during a slow launch read 
     mockKeychainBroken = false;
     expect(await newVersionOpens('offline')).toMatchObject({ now: true, state: 'owned' });
   }, 45000);
+
+  // Codex re-read 2 (2026-12-17): the keychain is locked and the paid flag file answers only after the 8 s wait. The
+  // "not owned" shown meanwhile is never written over it; the store is asked again, and offline the payer stays unlocked.
+  it('a paid flag file that answers after the wait, with the keychain locked, is checked again, never overwritten', async () => {
+    await buyerOn102(1);
+    await newVersionOpens('owned'); // a later 1.0.3 launch stamps both copies
+    const paidFile = mockDisk['unlimited.flag'];
+    const paidKey = mockKeychain.unlimited;
+    expect(paidFile).toMatch(/^1:\d+$/);
+    mockKeychainBroken = true;
+    mockSlowFile = { name: 'unlimited.flag', ms: 12500 }; // after the 3 s start read and the 8 s wait
+    mockStoreNext = ['empty', 'offline'];
+    jest.resetModules();
+    mockStore = 'empty';
+    const u = require('../unlock.native') as typeof import('../unlock.native');
+    await u.startUnlock();
+    await settle(15000);
+    expect(mockDisk['unlimited.flag']).toBe(paidFile);
+    expect(mockKeychain.unlimited).toBe(paidKey);
+    expect(u.isUnlimited()).toBe(true);
+  }, 30000);
 
   it('re-read: the keychain answering while the flag file never does still counts at the deadline', async () => {
     await buyerOn102(1);

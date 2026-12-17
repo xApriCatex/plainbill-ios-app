@@ -10,7 +10,7 @@ import { dayOf, emptyBusiness, type Data, type Kind } from './model';
 import { canBillIn } from './money';
 import * as ops from './ops';
 import * as sends from './sends';
-import { readAside, readSecret, readText, writeSecret, writeText } from './storage';
+import { readAside, readSecret, readText, tookOlderCopy, writeSecret, writeText } from './storage';
 
 export type State = {
   ready: boolean;
@@ -30,6 +30,8 @@ export type State = {
   cleanupFailed: boolean;
   /** How many damaged records were repaired or left out when the data file was read (rule 41); 0 for none. */
   repaired: number;
+  /** The main data file was damaged, so the copy saved just before it opened instead (Codex 1.0.3 read). */
+  olderCopy: boolean;
   /** Goes up on every restore, so screens opened before it know their document may be gone. */
   era: number;
 };
@@ -61,6 +63,7 @@ let state: State = {
   allowanceUnread: false,
   cleanupFailed: false,
   repaired: 0,
+  olderCopy: false,
   era: 0,
 };
 const listeners = new Set<() => void>();
@@ -190,6 +193,11 @@ export function dismissRepaired() {
   set({ repaired: 0 });
 }
 
+/** The home screen notice about the earlier copy has been read. */
+export function dismissOlderCopy() {
+  set({ olderCopy: false });
+}
+
 export async function retrySave() {
   if (state.loadFailed) await retryLoad();
   if (!state.loadFailed) {
@@ -237,6 +245,8 @@ async function loadBook() {
   const version = ++loadVersion;
   const current = () => version === loadVersion && era === state.era;
   const work = readText(DATA_FILE, validBook).then(async raw => {
+    // Asked at once, so a notice is never lost to a newer read; shown only once this read opens its book.
+    const older = tookOlderCopy?.(DATA_FILE) === true;
     if (!current()) return;
     if (raw === null) {
       if (state.loadFailed) openBook(state.data, state.sent, state.repaired);
@@ -260,6 +270,7 @@ async function loadBook() {
     }
     if (!current()) return;
     openBook(r.data, sends.merge(state.sent, fileSent), fixed);
+    if (older) set({ olderCopy: true });
     if (damaged) void saveNow();
   });
   await within(work).catch(() => {
@@ -606,6 +617,9 @@ export function restore(c: Contents): Promise<void> {
   return run;
 }
 
+export const RESTORE_CHANGES_UNSAVED =
+  'Your data changed while the backup was being restored, and the phone could not save your changes over it yet. Keep Plainbill open and free up some space: it keeps trying to save them.';
+
 async function restoreBook(c: Contents): Promise<void> {
   const requested = state.data;
   const era = state.era;
@@ -641,6 +655,10 @@ async function restoreBook(c: Contents): Promise<void> {
   }
   if (!wasLocked && state.data !== requested) {
     await saveNow();
+    // The backup reached the phone but the changes made meanwhile could not be written back over it yet: say so
+    // plainly, never that nothing was restored; the save warning stays up and keeps trying (Codex 1.0.3 read). Its
+    // logo stays until then, as the file on the phone still names it.
+    if (state.saveFailed) throw new Error(RESTORE_CHANGES_UNSAVED);
     discardLogo();
     throw stale();
   }
@@ -653,7 +671,7 @@ async function restoreBook(c: Contents): Promise<void> {
   if (old && old !== logo) obsoleteLogos.add(old);
   if (timer) clearTimeout(timer);
   timer = null;
-  set({ data: { ...data, business }, sent: merged, loadFailed: false, repaired: 0, era: era + 1 });
+  set({ data: { ...data, business }, sent: merged, loadFailed: false, repaired: 0, olderCopy: false, era: era + 1 });
   if (business !== data.business || merged.length !== sent.length || merged.some((k, n) => k !== sent[n])) await saveNow();
   else saved();
   if (sentUnsaved || changedCount) {
@@ -676,5 +694,5 @@ export function _reset(data?: Data) {
   noted = null;
   sentUnsaved = false;
   obsoleteLogos.clear();
-  set({ data: data ?? empty(), sent: [], loadFailed: false, saveFailed: false, saveWaiting: false, allowanceUnread: false, cleanupFailed: false, repaired: 0, ready: false, era: 0 });
+  set({ data: data ?? empty(), sent: [], loadFailed: false, saveFailed: false, saveWaiting: false, allowanceUnread: false, cleanupFailed: false, repaired: 0, olderCopy: false, ready: false, era: 0 });
 }

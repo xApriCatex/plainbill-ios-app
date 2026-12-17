@@ -53,6 +53,12 @@ function inOrder<T>(name: string, job: () => Promise<T>): Promise<T> {
 
 type Validator = (text: string) => boolean;
 
+const olderOpened = new Set<string>();
+/** True once after readText opened an earlier copy of [name] because the main file was damaged. */
+export function tookOlderCopy(name: string): boolean {
+  return olderOpened.delete(name);
+}
+
 async function archive(name: string, raw: string, move: boolean) {
   for (let n = 0; ; n++) {
     const copy = `${name}.damaged-${n}`;
@@ -83,6 +89,8 @@ export async function readText(name: string, valid?: Validator): Promise<string 
     if (damaged.length) await inOrder(name, async () => {
       for (const copy of damaged) await archive(copy.name, copy.raw, true);
     });
+    // The main file was damaged and an earlier copy opened instead: the caller says so (Codex 1.0.3 read).
+    if (path !== name && damaged.some(copy => copy.name === name)) olderOpened.add(name);
     return raw;
   }
   if (!damaged.length) return null;
@@ -106,10 +114,29 @@ export function writeText(name: string, text: string, valid?: Validator): Promis
   return inOrder(name, () => swapText(name, text, valid));
 }
 
+const PREFLIGHT_MS = 8000;
+function timed<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((res, rej) => {
+    const t = setTimeout(() => rej(new Error('read timed out')), ms);
+    (t as { unref?: () => void }).unref?.();
+    p.then(
+      v => {
+        clearTimeout(t);
+        res(v);
+      },
+      e => {
+        clearTimeout(t);
+        rej(e);
+      },
+    );
+  });
+}
+
 async function swapText(name: string, text: string, valid?: Validator): Promise<void> {
   const oldName = `${name}.old`;
   const swapName = `${name}.swap`;
-  const existing = (path: string) => readOne(path).catch(() => undefined);
+  // A copy whose read never answers counts as unreadable (kept aside, never deleted), so a save cannot wait forever.
+  const existing = (path: string) => timed(readOne(path), PREFLIGHT_MS).catch(() => undefined);
   const [main, spare, held] = await Promise.all([
     valid ? existing(name) : null,
     existing(oldName),

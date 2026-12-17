@@ -193,6 +193,10 @@ function reviewOf(lostPrice: boolean, lostQty: boolean, was: unknown, mark: () =
 
 export const DAMAGED_COPY = 'plainbill.damaged.json';
 
+/** Shown when the main data file was damaged and the copy saved just before it opened instead. */
+export const OLDER_COPY_NOTE =
+  "Plainbill's saved file was damaged, so it opened the copy saved just before it. Your most recent change may be missing: check your documents. The damaged file is kept on the phone.";
+
 export function repairNote(n: number): string {
   return `${n} damaged record${n === 1 ? ' was' : 's were'} repaired or left out when Plainbill opened; everything else is as you left it. Check your documents. The file as it was is kept on the phone, so nothing is lost for good.`;
 }

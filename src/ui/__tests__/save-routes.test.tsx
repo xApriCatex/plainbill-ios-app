@@ -17,7 +17,7 @@ import { ClientDelete, DocMenu } from '../HeaderButtons';
 const empty = { business: emptyBusiness(), clients: [], docs: [], items: [] };
 const client = newClient(empty);
 const invoice = newDoc(client.data, 'INV', 20400);
-const now = { ready: true, data: empty, today: 20400, month: '2026-11', sent: [], repaired: 0, era: 0 };
+const now = { ready: true, data: empty, today: 20400, month: '2026-11', sent: [], repaired: 0, olderCopy: false, era: 0 };
 let mockState: State;
 let mockParams: { id: string; limit?: string };
 let mockUnlimited = false;

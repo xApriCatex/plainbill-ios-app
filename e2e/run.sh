@@ -63,10 +63,22 @@ xcrun simctl bootstatus "$UDID" -b | tail -2
 # saved file must hold the same records, before the remaining flows run on the carried-over data.
 OLD_APP="${E2E_OLD_APP:-}"
 SWITCH_AFTER="${E2E_SWITCH_AFTER:-04-estimate-to-invoice}"
+# The plist value of an app bundle (its id, version, build).
+plistof() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist" 2>/dev/null; }
 if [ -n "$OLD_APP" ]; then
   test -d "$OLD_APP" || { echo "ROBOT RUN FAILED: no old app at $OLD_APP"; exit 1; }
-  echo "UPGRADE RUN: old app $(cat "$(dirname "$OLD_APP")/BUILT-FROM.txt" 2>/dev/null | head -1) runs the flows up to $SWITCH_AFTER"
+  # Both apps must be Plainbill, and really different versions: the same build installed twice proves nothing.
+  OLD_V="$(plistof "$OLD_APP" CFBundleShortVersionString)"; NEW_V="$(plistof "$APP" CFBundleShortVersionString)"
+  for A in "$OLD_APP" "$APP"; do
+    [ "$(plistof "$A" CFBundleIdentifier)" = "$BUNDLE" ] || { echo "ROBOT RUN FAILED: $A is not $BUNDLE"; exit 1; }
+  done
+  [ -n "$OLD_V" ] && [ -n "$NEW_V" ] && [ "$OLD_V" != "$NEW_V" ] ||
+    { echo "ROBOT RUN FAILED: old app version '$OLD_V' and new '$NEW_V' must both be set and differ"; exit 1; }
+  echo "UPGRADE RUN: old app $OLD_V ($(head -1 "$(dirname "$OLD_APP")/BUILT-FROM.txt" 2>/dev/null)) runs the flows up to $SWITCH_AFTER, then $NEW_V is installed over it"
+  python3 "$HERE/check_same_book.py" --selftest || { echo "ROBOT RUN FAILED: check_same_book.py misjudged its samples"; exit 1; }
   xcrun simctl install "$UDID" "$OLD_APP" || exit 1
+  [ "$(plistof "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" app)" CFBundleShortVersionString)" = "$OLD_V" ] ||
+    { echo "ROBOT RUN FAILED: the old version is not the one installed"; exit 1; }
 else
   xcrun simctl install "$UDID" "$APP" || exit 1
 fi
@@ -138,9 +150,12 @@ for F in $FLOWS; do
   if [ -n "$OLD_APP" ] && [ "$F" = "$SWITCH_AFTER" ]; then
     echo "==== update: the app under test installed over the old version, data kept ===="
     xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+    BOOK="$(find "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)" -name plainbill.json -type f | head -1)"
+    [ -n "$BOOK" ] && cp "$BOOK" "$OUT/book-before-update.json" || { echo "FAILED: no saved book before the update"; FAILED=1; break; }
     xcrun simctl install "$UDID" "$APP" || { echo "FAILED: installing the new app over the old one"; FAILED=1; break; }
-    plist="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" app 2>/dev/null)/Info"
-    echo "Installed now: $(defaults read "$plist" CFBundleShortVersionString 2>/dev/null) ($(defaults read "$plist" CFBundleVersion 2>/dev/null))"
+    NOW_V="$(plistof "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" app)" CFBundleShortVersionString)"
+    echo "Installed now: $NOW_V"
+    [ "$NOW_V" = "$NEW_V" ] || { echo "FAILED: the installed version is '$NOW_V', not the new $NEW_V"; FAILED=1; break; }
     U="u2-new-check"
     maestro --device "$UDID" test "$HERE/upgrade/$U.yaml" --test-output-dir="$OUT/$U" --debug-output="$OUT/$U/debug" \
       --flatten-debug-output --format=JUNIT --output="$OUT/$U.xml" || {
@@ -149,8 +164,11 @@ for F in $FLOWS; do
       python3 "$HERE/failure_report.py" "$OUT/$U" "$UDID" || true
       break
     }
-    # The same records, ids, clients and lines as the old version left (check_data.py's state from its flows).
+    # The same records, ids, clients and lines as the old version left (check_data.py's state from its flows), and
+    # every value of the old file unchanged (check_same_book.py).
     check_data "$SWITCH_AFTER" || { echo "FAILED: the saved file changed across the update"; FAILED=1; break; }
+    BOOK="$(find "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)" -name plainbill.json -type f | head -1)"
+    python3 "$HERE/check_same_book.py" "$OUT/book-before-update.json" "$BOOK" || { FAILED=1; break; }
     SWITCHED=1
   fi
 done

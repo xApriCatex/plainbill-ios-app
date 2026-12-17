@@ -11,6 +11,8 @@ let mockSecretReads: 'ok' | 'broken' = 'ok';
 let mockSecretWrites: 'ok' | 'broken' = 'ok';
 const mockFiles: Record<string, string> = {};
 let mockWriteFails = false;
+/** When set, that many more file writes succeed and every later one fails (a phone filling up mid-way). */
+let mockWritesLeft: number | null = null;
 let mockReadFails = false;
 
 /** When set, every keychain read waits on it; a file of this name never answers. */
@@ -37,6 +39,7 @@ jest.mock('../storage', () => ({
     if (n === 'plainbill.damaged.json' && mockArchiveGate) await mockArchiveGate;
     if (mockWriteGate) await mockWriteGate;
     if (mockWriteFails) throw new Error('full');
+    if (mockWritesLeft !== null && mockWritesLeft-- <= 0) throw new Error('full');
     mockFiles[n] = t;
   },
   readAside: async () => mockAside,
@@ -128,6 +131,31 @@ describe('43bn/43dk/43dv: book and allowance recovery', () => {
     } finally {
       release();
       mockLogoGate = null;
+    }
+  });
+
+  it('Codex 1.0.3: a restore that landed while a newer edit cannot be written back says the changes are not saved yet', async () => {
+    const store = freshStore();
+    await store.init();
+    store.editBusiness({ name: 'Before the restore' });
+    await store.flush();
+    let release!: () => void;
+    mockWriteGate = new Promise<void>(r => (release = r));
+    try {
+      const backup = { ...store.getState().data, business: { ...store.getState().data.business, name: 'From the backup' } };
+      const work = store.restore({ data: backup, logo: null, sent: [], summary: '', note: null });
+      const result = work.then(() => 'restored', (e: Error) => e.message);
+      await tick();
+      store.editBusiness({ name: 'Edited during the restore' });
+      mockWritesLeft = 1; // the restore's own write lands; writing the newer edit back over it fails
+      release();
+      expect(await result).toBe(store.RESTORE_CHANGES_UNSAVED);
+      expect(store.getState().saveFailed).toBe(true);
+      expect(store.getState().data.business.name).toBe('Edited during the restore');
+    } finally {
+      release();
+      mockWriteGate = null;
+      mockWritesLeft = null;
     }
   });
 
@@ -867,6 +895,7 @@ function freshStore() {
   jest.resetModules();
   clear(mockFiles);
   mockWriteFails = false;
+  mockWritesLeft = null;
   mockReadFails = false;
   mockFullAfterShare = false;
   mockShares = 0;

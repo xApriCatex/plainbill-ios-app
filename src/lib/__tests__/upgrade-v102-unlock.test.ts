@@ -12,6 +12,10 @@ const mockKeychain: Record<string, string> = {};
 /** A move to this name fails as if the phone was switched off at that moment. */
 let mockKillOnMoveTo: string | null = null;
 let mockKeychainBroken = false;
+/** Keychain reads answer only after this long (a phone still busy at launch). */
+let mockKeychainDelay = 0;
+/** File reads of this name never answer. */
+let mockStalledFile: string | null = null;
 
 jest.mock('expo-file-system', () => {
   class File {
@@ -23,6 +27,7 @@ jest.mock('expo-file-system', () => {
       return this.name in mockDisk;
     }
     async text() {
+      if (mockStalledFile === this.name) return new Promise<string>(() => {});
       if (!(this.name in mockDisk)) throw new Error(`no such file ${this.name}`);
       return mockDisk[this.name];
     }
@@ -52,6 +57,7 @@ jest.mock('expo-file-system', () => {
 
 jest.mock('expo-secure-store', () => ({
   getItemAsync: async (k: string) => {
+    if (mockKeychainDelay) await new Promise(r => setTimeout(r, mockKeychainDelay));
     if (mockKeychainBroken) throw new Error('keychain locked');
     return k in mockKeychain ? mockKeychain[k] : null;
   },
@@ -62,12 +68,19 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 /** What StoreKit does: says the account owns Unlimited, cannot be reached, or never answers. */
-let mockStore: 'owned' | 'offline' | 'hangs' = 'owned';
+type StoreAnswer = 'owned' | 'offline' | 'hangs' | 'empty';
+let mockStore: StoreAnswer = 'owned' as StoreAnswer;
+/** Answers for the next ownership lookups, used before mockStore (an empty list once, say, then owned). */
+let mockStoreNext: StoreAnswer[] = [];
+const mockStoreNow = () => mockStoreNext.shift() ?? mockStore;
 jest.mock('expo-iap', () => ({
   ErrorCode: { UserCancelled: 'user-cancelled', DeferredPayment: 'deferred-payment', Pending: 'pending' },
   initConnection: async () => mockStore !== 'offline',
-  getAvailablePurchases: () =>
-    mockStore === 'hangs' ? new Promise(() => {}) : Promise.resolve(mockStore === 'owned' ? [{ productId: 'app.plainbill.unlimited' }] : []),
+  getAvailablePurchases: () => {
+    const now = mockStoreNow();
+    if (now === 'offline') return Promise.reject(new Error('no store'));
+    return now === 'hangs' ? new Promise(() => {}) : Promise.resolve(now === 'owned' ? [{ productId: 'app.plainbill.unlimited' }] : []);
+  },
   finishTransaction: async () => {},
   restorePurchases: async () => {},
   fetchProducts: () => (mockStore === 'hangs' ? new Promise(() => {}) : Promise.resolve([{ id: 'app.plainbill.unlimited', displayPrice: '$4.99' }])),
@@ -87,6 +100,9 @@ function wipe() {
   for (const k of Object.keys(mockKeychain)) delete mockKeychain[k];
   mockKillOnMoveTo = null;
   mockKeychainBroken = false;
+  mockKeychainDelay = 0;
+  mockStalledFile = null;
+  mockStoreNext = [];
 }
 
 /** Runs the live 1.0.2 code on a phone where the App Store says Unlimited is owned (the buyer's phone). */
@@ -105,18 +121,23 @@ async function buyerOn102(extraChecks = 0, killOnLastSave = false) {
   mockKillOnMoveTo = null;
 }
 
-/** Opens the new code on the disk and keychain left behind; true when Unlimited shows as owned. */
-async function newVersionOpens(store: typeof mockStore) {
+/** Opens the new code on the disk and keychain left behind. early: owned within the 3 s start-up read limit (plus
+ *  slack), even when StoreKit never answers; sawFree: the paywall state ever showed on the way. */
+async function newVersionOpens(store: StoreAnswer) {
   jest.resetModules();
   mockStore = store;
   const u = require('../unlock.native') as typeof import('../unlock.native');
+  let sawFree = false;
   const started = u.startUnlock();
-  // Owned must show within the start-up read limit (3 s) even when StoreKit never answers.
-  for (let i = 0; i < 80 && !u.isUnlimited(); i++) await settle();
+  for (let i = 0; i < 70 && !u.isUnlimited(); i++) {
+    if (u._state().status === 'free') sawFree = true;
+    await settle();
+  }
   const early = u.isUnlimited();
   if (store !== 'hangs') await started;
   await settle();
-  return { early, now: u.isUnlimited(), state: u._state().status };
+  if (u._state().status === 'free') sawFree = true;
+  return { early, now: u.isUnlimited(), state: u._state().status, sawFree };
 }
 
 const STORES = ['owned', 'offline', 'hangs'] as const;
@@ -133,7 +154,7 @@ describe('a 1.0.2 buyer keeps Unlimited after updating', () => {
   it.each(STORES)('clean 1.0.2 save, App Store %s', async store => {
     await buyerOn102(2);
     const r = await newVersionOpens(store);
-    expect(r).toMatchObject({ early: true, now: true, state: 'owned' });
+    expect(r).toMatchObject({ early: true, now: true, state: 'owned', sawFree: false });
   });
 
   it.each(STORES)('1.0.2 stopped half way through saving the flag file, App Store %s', async store => {
@@ -142,35 +163,135 @@ describe('a 1.0.2 buyer keeps Unlimited after updating', () => {
     expect(mockDisk['unlimited.flag']).toBeUndefined();
     expect(mockDisk['unlimited.flag.old']).toMatch(/^1:\d+$/);
     const r = await newVersionOpens(store);
-    expect(r).toMatchObject({ early: true, now: true, state: 'owned' });
+    expect(r).toMatchObject({ early: true, now: true, state: 'owned', sawFree: false });
   });
 
   it.each(STORES)('keychain locked on the first open after the update (flag file only), App Store %s', async store => {
     await buyerOn102(1);
     mockKeychainBroken = true;
     const r = await newVersionOpens(store);
-    expect(r).toMatchObject({ early: true, now: true, state: 'owned' });
+    expect(r).toMatchObject({ early: true, now: true, state: 'owned', sawFree: false });
   });
 
   it.each(STORES)('flag file gone (keychain only), App Store %s', async store => {
     await buyerOn102(1);
     for (const k of Object.keys(mockDisk)) delete mockDisk[k];
     const r = await newVersionOpens(store);
-    expect(r).toMatchObject({ early: true, now: true, state: 'owned' });
+    expect(r).toMatchObject({ early: true, now: true, state: 'owned', sawFree: false });
   });
 
   it.each(STORES)('the bare "1" that 1.0.0/1.0.1 kept in the keychain, App Store %s', async store => {
     mockKeychain.unlimited = '1';
     const r = await newVersionOpens(store);
-    expect(r).toMatchObject({ early: true, now: true, state: 'owned' });
+    expect(r).toMatchObject({ early: true, now: true, state: 'owned', sawFree: false });
+  });
+
+  it.each(STORES)('only the ".old" flag copy left (no keychain, 1.0.2 stopped mid-save), App Store %s', async store => {
+    await buyerOn102(2, true);
+    delete mockKeychain.unlimited;
+    expect(mockDisk['unlimited.flag.old']).toMatch(/^1:\d+$/);
+    expect(mockDisk['unlimited.flag']).toBeUndefined();
+    const r = await newVersionOpens(store);
+    expect(r).toMatchObject({ early: true, now: true, state: 'owned', sawFree: false });
   });
 
   it('after the update the new version saves it again in a form the next version reads', async () => {
     await buyerOn102(1);
+    const before = Math.max(Number(mockKeychain.unlimited.split(':')[1]), Number(mockDisk['unlimited.flag'].split(':')[1]));
+    await settle(5);
     await newVersionOpens('owned');
     expect(mockKeychain.unlimited).toMatch(/^1:\d+$/);
     expect(mockDisk['unlimited.flag']).toMatch(/^1:\d+$/);
+    // A fresh write landed (a newer stamp), not just the 1.0.2 bytes left alone.
+    expect(Number(mockKeychain.unlimited.split(':')[1])).toBeGreaterThan(before);
+    expect(Number(mockDisk['unlimited.flag'].split(':')[1])).toBeGreaterThan(before);
     const again = await newVersionOpens('offline');
-    expect(again).toMatchObject({ early: true, now: true, state: 'owned' });
+    expect(again).toMatchObject({ early: true, now: true, state: 'owned', sawFree: false });
   });
 });
+
+describe('Codex 1.0.3 read: one empty StoreKit answer during a slow launch read never wipes a buyer', () => {
+  beforeEach(wipe);
+
+  async function slowLaunch(next: StoreAnswer[], after: StoreAnswer) {
+    await buyerOn102(1);
+    for (const k of Object.keys(mockDisk)) delete mockDisk[k]; // the keychain copy only, read slowly
+    const paid = mockKeychain.unlimited;
+    mockKeychainDelay = 3500; // past the 3 s start-up limit
+    mockStoreNext = next;
+    jest.resetModules();
+    mockStore = after;
+    const u = require('../unlock.native') as typeof import('../unlock.native');
+    await u.startUnlock();
+    await settle(4500); // the late keychain answer arrives and is acted on
+    return { u, paid };
+  }
+
+  it('the store is asked again and its "owned" restores the unlock', async () => {
+    const { u } = await slowLaunch(['empty'], 'owned');
+    expect(u.isUnlimited()).toBe(true);
+    expect(mockKeychain.unlimited).toMatch(/^1:/);
+  });
+
+  it('a store that cannot be asked again leaves the paid record in place', async () => {
+    const { paid } = await slowLaunch(['empty'], 'offline');
+    expect(mockKeychain.unlimited).toBe(paid);
+    expect(mockDisk['unlimited.flag']).toBeUndefined();
+    mockKeychainDelay = 0;
+    expect(await newVersionOpens('offline')).toMatchObject({ now: true, state: 'owned' });
+  });
+
+  it('a store that says "not owned" again is believed (a refund is still recorded)', async () => {
+    const { u } = await slowLaunch(['empty'], 'empty');
+    expect(u.isUnlimited()).toBe(false);
+    expect(mockKeychain.unlimited).toMatch(/^0:/);
+  });
+});
+
+describe('Codex 1.0.3 read: saved files', () => {
+  beforeEach(wipe);
+  const fs = require('fs') as typeof import('fs');
+  const path = require('path') as typeof import('path');
+  const book = fs.readFileSync(path.join(__dirname, 'fixtures', 'saved-v1.0.1.json'), 'utf8');
+
+  it('a damaged main book opens the earlier copy with a notice, never silently', async () => {
+    mockDisk['plainbill.json'] = book.slice(0, book.trimEnd().length - 1); // missing its final brace
+    mockDisk['plainbill.json.old'] = book;
+    jest.resetModules();
+    jest.doMock('../files', () => ({
+      saveLogo: async () => 'logo.png', deleteLogo: () => {}, clearOldLogos: () => {}, clearOldShares: () => {},
+      logoDataUri: async () => null, logoBase64: async () => null, cacheText: async (n: string) => n,
+    }));
+    const store = require('../store') as typeof import('../store');
+    await store.init();
+    for (let i = 0; i < 40 && !store.getState().ready; i++) await settle();
+    expect(store.getState().loadFailed).toBe(false);
+    expect(store.getState().data.docs.length).toBe(JSON.parse(book).docs.length);
+    expect(store.getState().olderCopy).toBe(true);
+    expect(Object.keys(mockDisk).some(k => /^plainbill\.json\.damaged-\d+$/.test(k))).toBe(true);
+    store.dismissOlderCopy();
+    expect(store.getState().olderCopy).toBe(false);
+    jest.dontMock('../files');
+  });
+
+  it('a missing main file falls back to the earlier copy quietly (a save stopped half way)', async () => {
+    mockDisk['plainbill.json.old'] = book;
+    jest.resetModules();
+    const storage = require('../storage.native') as typeof import('../storage.native');
+    expect(await storage.readText('plainbill.json', () => true)).toBe(book);
+    expect(storage.tookOlderCopy('plainbill.json')).toBe(false);
+  });
+
+  it('a spare copy whose read never answers cannot hold a save forever', async () => {
+    jest.resetModules();
+    const storage = require('../storage.native') as typeof import('../storage.native');
+    mockDisk['notes.json'] = '{"a":1}';
+    mockDisk['notes.json.old'] = '{"a":0}';
+    mockStalledFile = 'notes.json.old';
+    const t0 = Date.now();
+    await storage.writeText('notes.json', '{"a":2}', raw => raw.startsWith('{'));
+    expect(Date.now() - t0).toBeLessThan(15000);
+    expect(mockDisk['notes.json']).toBe('{"a":2}');
+  });
+});
+

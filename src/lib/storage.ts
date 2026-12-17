@@ -16,6 +16,11 @@ export async function readText(name: string, valid?: (text: string) => boolean):
   return raw;
 }
 
+/** The browser keeps one copy: it never opens an earlier one. */
+export function tookOlderCopy(_name: string): boolean {
+  return false;
+}
+
 /** The text of every damaged copy of [name] kept aside. */
 export async function readAside(name: string): Promise<string[]> {
   const raw = ls().getItem(`file:${name}.damaged`);

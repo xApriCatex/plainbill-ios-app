@@ -126,7 +126,27 @@ function notOwned() {
   possiblyOwned = false;
   set({ status: 'free' });
   // A failed launch read can conceal an owned record, even when the UI already shows Free.
-  if (needsRecord) return remember('0');
+  if (!needsRecord) return;
+  // A saved copy still being read at launch is not written over yet: a paid record that turns up late is checked with
+  // the store once more first, so one empty StoreKit answer never wipes a buyer's offline unlock (Codex 1.0.3 read).
+  if (readsOut) {
+    zeroOwed = true;
+    return;
+  }
+  return remember('0');
+}
+
+// True while a launch read of the saved copies is still out (up to LATE_READ_MS); zeroOwed: a "not owned" waits on it.
+let readsOut = false;
+let zeroOwed = false;
+const LATE_READ_MS = 8000;
+function settleOwed(late: '1' | '0' | null) {
+  if (!zeroOwed) return;
+  zeroOwed = false;
+  if (late === '1' && iap) {
+    possiblyOwned = true;
+    void checkAgain(iap);
+  } else void remember('0');
 }
 
 const NO_STORE = "Couldn't reach the App Store. Check your connection and try again.";
@@ -283,6 +303,7 @@ export async function startUnlock() {
   // written last counts: StoreKit's own answer follows and corrects it.
   // Each copy gets a short time to answer: one that never does is skipped, so the StoreKit check always starts. One
   // that answers later still counts, newest first, until StoreKit itself answers (a late refund record locks again).
+  readsOut = true;
   const keptP = readSecret(CACHE_KEY).catch(() => undefined);
   const fileP = readText(CACHE_FILE, validCache).catch(() => undefined);
   const [kept, file] = await Promise.all([soon(keptP, undefined), soon(fileP, undefined)]);
@@ -291,12 +312,22 @@ export async function startUnlock() {
     possiblyOwned = kept !== null || file !== null;
     if (newestCopy(kept, file) === '1') set({ status: 'owned' });
   }
-  if (kept === undefined || file === undefined) {
-    void Promise.all([keptP, fileP]).then(([k, f]) => {
+  if (kept !== undefined && file !== undefined) readsOut = false;
+  else {
+    const both = Promise.all([keptP, fileP]);
+    // A read that never answers stops holding back a "not owned" after LATE_READ_MS.
+    void soon(both, null, LATE_READ_MS).then(r => {
+      if (r !== null) return;
+      readsOut = false;
+      settleOwed(null);
+    });
+    void both.then(([k, f]) => {
+      readsOut = false;
       const later = Math.max(stampOf(k), stampOf(f));
       const supersedesWrite = later > lastStamp;
       lastStamp = Math.max(lastStamp, stampOf(k), stampOf(f));
       const v = newestCopy(k, f);
+      if (zeroOwed) return settleOwed(v);
       if (verdict !== null) {
         if (supersedesWrite && v !== null && (v === '1') !== verdict) void remember(verdict ? '1' : '0');
         return;

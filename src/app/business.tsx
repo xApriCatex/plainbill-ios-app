@@ -119,7 +119,8 @@ export default function BusinessScreen() {
       notify('Backup restored', `Plainbill now holds ${contents.summary}.${contents.note ? ` ${contents.note}` : ''}`);
     } catch (e) {
       haptic.no();
-      notify('Nothing was restored', e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      notify(message === store.RESTORE_CHANGES_UNSAVED ? 'Changes not saved yet' : 'Nothing was restored', message);
     } finally {
       setBusy(null);
     }

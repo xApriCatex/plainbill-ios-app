@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { oncePerBurst } from '@/lib/burst';
 import { format } from '@/lib/money';
 import { docLink, docTotals, overdue, shownClient, showDay, statusWord, linesByDoc, type Kind } from '@/lib/model';
-import { repairNote } from '@/lib/repair';
+import { OLDER_COPY_NOTE, repairNote } from '@/lib/repair';
 import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
@@ -36,6 +36,7 @@ export default function Home() {
   const loadFailed = useStore(s => s.loadFailed);
   const allowanceUnread = useStore(s => s.allowanceUnread);
   const repaired = useStore(s => s.repaired);
+  const olderCopy = useStore(s => s.olderCopy);
   const docs = useStore(s => s.data.docs);
   const items = useStore(s => s.data.items);
   const clients = useStore(s => s.data.clients);
@@ -100,6 +101,12 @@ export default function Home() {
         <View style={[styles.banner, { backgroundColor: c.banner, gap: 10 }]}>
           <Text style={[styles.bannerText, { color: c.text }]}>{repairNote(repaired)}</Text>
           <Button label="OK" kind="secondary" onPress={store.dismissRepaired} />
+        </View>
+      )}
+      {olderCopy && !loadFailed && (
+        <View style={[styles.banner, { backgroundColor: c.banner, gap: 10 }]}>
+          <Text style={[styles.bannerText, { color: c.text }]}>{OLDER_COPY_NOTE}</Text>
+          <Button label="OK" kind="secondary" onPress={store.dismissOlderCopy} />
         </View>
       )}
       {!named && !loadFailed && (

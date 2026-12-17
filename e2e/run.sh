@@ -137,7 +137,7 @@ for F in $FLOWS; do
     # The simulated phone shutting itself down mid-flow is the Mac's fault, not the app's (Plainbill run
     # 46103463560): exit 75 so the workflow may start once more from a wiped phone. Every other failure stays a failure.
     if ! xcrun simctl list devices | grep "$UDID" | grep -q "(Booted)" ||
-       grep -rqs -e "DeviceUnreachableException" -e "Device became unreachable" -e "IOSDriverTimeoutException" "$OUT/$F"; then
+       { grep -rqs -e "DeviceUnreachableException" -e "Device became unreachable" -e "IOSDriverTimeoutException" "$OUT/$F" || python3 "$HERE/blank_view.py" "$OUT/$F"; }; then
       echo "SIMULATOR DIED during $F: the phone or the robot's driver on it stopped answering, so this run proves nothing either way."
       exit 75
     fi
@@ -156,14 +156,20 @@ for F in $FLOWS; do
     NOW_V="$(plistof "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" app)" CFBundleShortVersionString)"
     echo "Installed now: $NOW_V"
     [ "$NOW_V" = "$NEW_V" ] || { echo "FAILED: the installed version is '$NOW_V', not the new $NEW_V"; FAILED=1; break; }
-    U="u2-new-check"
-    maestro --device "$UDID" test "$HERE/upgrade/$U.yaml" --test-output-dir="$OUT/$U" --debug-output="$OUT/$U/debug" \
-      --flatten-debug-output --format=JUNIT --output="$OUT/$U.xml" || {
-      FAILED=1; echo "FAILED: $U: the updated app does not show what the old version saved."
+    U="u2-new-check"; UFAIL=0
+    for UTRY in 1 2; do
+      maestro --device "$UDID" test "$HERE/upgrade/$U.yaml" --test-output-dir="$OUT/$U" --debug-output="$OUT/$U/debug" \
+        --flatten-debug-output --format=JUNIT --output="$OUT/$U.xml" && break
+      # The robot losing sight of the app just after the install (43gv) is the Mac's fault: one more try.
+      if [ $UTRY = 1 ] && python3 "$HERE/blank_view.py" "$OUT/$U"; then
+        echo "Running $U once more; first try kept in $U-blank"; mv "$OUT/$U" "$OUT/$U-blank"; continue
+      fi
+      UFAIL=1; FAILED=1; echo "FAILED: $U: the updated app does not show what the old version saved."
       xcrun simctl io "$UDID" screenshot "$OUT/$U-at-failure.png" >/dev/null 2>&1 || true
       python3 "$HERE/failure_report.py" "$OUT/$U" "$UDID" || true
       break
-    }
+    done
+    [ "$UFAIL" = 1 ] && break
     # The same records, ids, clients and lines as the old version left (check_data.py's state from its flows), and
     # every value of the old file unchanged (check_same_book.py).
     check_data "$SWITCH_AFTER" || { echo "FAILED: the saved file changed across the update"; FAILED=1; break; }

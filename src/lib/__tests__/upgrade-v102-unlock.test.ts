@@ -241,6 +241,28 @@ describe('Codex 1.0.3 read: one empty StoreKit answer during a slow launch read 
     expect(await newVersionOpens('offline')).toMatchObject({ now: true, state: 'owned' });
   });
 
+  // 43gm (2026-12-17): the slow keychain then fails outright (locked), with no flag file. The waiting "not owned" is not
+  // written: the unread keychain may hold the purchase, and a "0" there would outrank it at the next offline launch.
+  it('a "not owned" waiting on a keychain read that then fails is not written over it', async () => {
+    await buyerOn102(1);
+    for (const k of Object.keys(mockDisk)) delete mockDisk[k];
+    const paid = mockKeychain.unlimited;
+    mockKeychainDelay = 3500;
+    mockKeychainBroken = true;
+    mockStoreNext = ['empty'];
+    jest.resetModules();
+    mockStore = 'empty';
+    const u = require('../unlock.native') as typeof import('../unlock.native');
+    await u.startUnlock();
+    await settle(15000); // every retry of the locked keychain has given up (3 tries of 3.5 s)
+    expect(u.isUnlimited()).toBe(false);
+    expect(mockKeychain.unlimited).toBe(paid);
+    expect(mockDisk['unlimited.flag']).toBeUndefined();
+    mockKeychainDelay = 0;
+    mockKeychainBroken = false;
+    expect(await newVersionOpens('offline')).toMatchObject({ now: true, state: 'owned' });
+  }, 45000);
+
   it('re-read: the keychain answering while the flag file never does still counts at the deadline', async () => {
     await buyerOn102(1);
     const paid = mockKeychain.unlimited;

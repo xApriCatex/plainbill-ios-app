@@ -619,10 +619,22 @@ describe('Unlimited on the phone', () => {
     }
   });
 
-  it('43bu: a store denial reaches both copies even if the keychain was unreadable', async () => {
+  // 43bu as amended by 43gm (2026-12-17): a "0" written while the keychain could not be read would outrank the buyer's
+  // record there at every later offline launch. Free is shown; the denial reaches both copies once the keychain reads.
+  it('43bu/43gm: a store denial is not written while the keychain is unreadable, and reaches both copies once it reads', async () => {
     const { u } = freshUnlock('1:100');
     mockSecretReads = 'broken';
     await u.startUnlock();
+    await new Promise(r => setTimeout(r, 50));
+    expect(u.isUnlimited()).toBe(false);
+    expect(mockSecrets.unlimited).toBe('1:100');
+    expect(mockFiles['unlimited.flag'] ?? null).toBeNull();
+    jest.resetModules();
+    mockSecretReads = 'ok';
+    const again = require('../unlock.native') as typeof import('../unlock.native');
+    await again.startUnlock();
+    await new Promise(r => setTimeout(r, 50));
+    expect(again.isUnlimited()).toBe(false);
     expect(mockSecrets.unlimited).toMatch(/^0:/);
     expect(mockFiles['unlimited.flag']).toMatch(/^0:/);
   });

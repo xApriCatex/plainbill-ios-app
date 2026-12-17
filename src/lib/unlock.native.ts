@@ -135,12 +135,16 @@ function notOwned() {
     zeroOwed = true;
     return;
   }
+  // APP-CHECKLIST 43bu as amended by 43gm: a copy that could not be read may hold the purchase, and a stamped "0" would
+  // outrank it at every later offline launch. "Not owned" is shown, and recorded at the first check after it reads.
+  if (unreadCopy) return;
   return remember('0');
 }
 
 // True while a launch read of the saved copies is still out (up to LATE_READ_MS); zeroOwed: a "not owned" waits on it.
 let readsOut = false;
 let zeroOwed = false;
+let unreadCopy = false; // a launch read of a saved copy failed (not merely slow)
 const LATE_READ_MS = 8000;
 function settleOwed(late: '1' | '0' | null) {
   if (!zeroOwed) return;
@@ -151,7 +155,7 @@ function settleOwed(late: '1' | '0' | null) {
     void checkAgain(iap).then(answered => {
       if (!answered && verdict === false && !zeroOwed) set({ status: 'owned' });
     });
-  } else void remember('0');
+  } else if (!unreadCopy) void remember('0');
 }
 
 const NO_STORE = "Couldn't reach the App Store. Check your connection and try again.";
@@ -329,6 +333,7 @@ export async function startUnlock() {
     void soon(both, null, LATE_READ_MS).then(r => {
       if (r !== null) return;
       readsOut = false;
+      unreadCopy = lateKept === undefined || lateFile === undefined;
       const v = newestCopy(lateKept, lateFile);
       if (zeroOwed) return settleOwed(v);
       // No store answer yet (offline): a paid record that answered late counts even while the other copy never does.
@@ -336,6 +341,7 @@ export async function startUnlock() {
     });
     void both.then(([k, f]) => {
       readsOut = false;
+      unreadCopy = k === undefined || f === undefined;
       const later = Math.max(stampOf(k), stampOf(f));
       const supersedesWrite = later > lastStamp;
       lastStamp = Math.max(lastStamp, stampOf(k), stampOf(f));

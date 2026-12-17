@@ -108,6 +108,8 @@ function grant(kit: typeof IAP, purchases: IAP.Purchase[], newest = true) {
   verdict = true;
   verdictVersion++;
   possiblyOwned = true;
+  // A "not owned" still waiting on a launch read is out of date now (Codex 1.0.3 re-read).
+  zeroOwed = false;
   // An older check that found it leaves a newer one, still out, free to answer.
   if (newest) changes++;
   set({ status: 'owned', busy: false, error: null });
@@ -145,7 +147,10 @@ function settleOwed(late: '1' | '0' | null) {
   zeroOwed = false;
   if (late === '1' && iap) {
     possiblyOwned = true;
-    void checkAgain(iap);
+    // A store that cannot be asked again leaves the payer unlocked for this session too, as an offline launch would.
+    void checkAgain(iap).then(answered => {
+      if (!answered && verdict === false && !zeroOwed) set({ status: 'owned' });
+    });
   } else void remember('0');
 }
 
@@ -315,11 +320,19 @@ export async function startUnlock() {
   if (kept !== undefined && file !== undefined) readsOut = false;
   else {
     const both = Promise.all([keptP, fileP]);
+    // Each copy is noted as it answers, so one that answers is used even while the other never does.
+    let lateKept: unknown = kept;
+    let lateFile: unknown = file;
+    void keptP.then(v => (lateKept = v));
+    void fileP.then(v => (lateFile = v));
     // A read that never answers stops holding back a "not owned" after LATE_READ_MS.
     void soon(both, null, LATE_READ_MS).then(r => {
       if (r !== null) return;
       readsOut = false;
-      settleOwed(null);
+      const v = newestCopy(lateKept, lateFile);
+      if (zeroOwed) return settleOwed(v);
+      // No store answer yet (offline): a paid record that answered late counts even while the other copy never does.
+      if (verdict === null && v === '1' && state.status !== 'owned') set({ status: 'owned' });
     });
     void both.then(([k, f]) => {
       readsOut = false;

@@ -10,7 +10,7 @@ import { dayOf, emptyBusiness, type Data, type Kind } from './model';
 import { canBillIn } from './money';
 import * as ops from './ops';
 import * as sends from './sends';
-import { readAside, readSecret, readText, tookOlderCopy, writeSecret, writeText } from './storage';
+import { clearOlderCopy, readAside, readSecret, readText, tookOlderCopy, writeSecret, writeText } from './storage';
 
 export type State = {
   ready: boolean;
@@ -195,6 +195,7 @@ export function dismissRepaired() {
 
 /** The home screen notice about the earlier copy has been read. */
 export function dismissOlderCopy() {
+  clearOlderCopy?.(DATA_FILE);
   set({ olderCopy: false });
 }
 
@@ -245,7 +246,7 @@ async function loadBook() {
   const version = ++loadVersion;
   const current = () => version === loadVersion && era === state.era;
   const work = readText(DATA_FILE, validBook).then(async raw => {
-    // Asked at once, so a notice is never lost to a newer read; shown only once this read opens its book.
+    // Kept on the phone until read, so a stop before the notice is seen still shows it next time.
     const older = tookOlderCopy?.(DATA_FILE) === true;
     if (!current()) return;
     if (raw === null) {
@@ -618,7 +619,7 @@ export function restore(c: Contents): Promise<void> {
 }
 
 export const RESTORE_CHANGES_UNSAVED =
-  'Your data changed while the backup was being restored, and the phone could not save your changes over it yet. Keep Plainbill open and free up some space: it keeps trying to save them.';
+  'Your data changed while the backup was being restored, and the phone could not save your changes over it yet. Keep Plainbill open, free up some space, then tap Try again on the warning.';
 
 async function restoreBook(c: Contents): Promise<void> {
   const requested = state.data;
@@ -671,6 +672,7 @@ async function restoreBook(c: Contents): Promise<void> {
   if (old && old !== logo) obsoleteLogos.add(old);
   if (timer) clearTimeout(timer);
   timer = null;
+  clearOlderCopy?.(DATA_FILE);
   set({ data: { ...data, business }, sent: merged, loadFailed: false, repaired: 0, olderCopy: false, era: era + 1 });
   if (business !== data.business || merged.length !== sent.length || merged.some((k, n) => k !== sent[n])) await saveNow();
   else saved();

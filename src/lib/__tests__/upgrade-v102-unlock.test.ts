@@ -241,6 +241,50 @@ describe('Codex 1.0.3 read: one empty StoreKit answer during a slow launch read 
     expect(await newVersionOpens('offline')).toMatchObject({ now: true, state: 'owned' });
   });
 
+  it('re-read: the keychain answering while the flag file never does still counts at the deadline', async () => {
+    await buyerOn102(1);
+    const paid = mockKeychain.unlimited;
+    mockStalledFile = 'unlimited.flag';
+    mockKeychainDelay = 3500;
+    mockStoreNext = ['empty', 'offline'];
+    jest.resetModules();
+    mockStore = 'owned';
+    const u = require('../unlock.native') as typeof import('../unlock.native');
+    await u.startUnlock();
+    await settle(9000); // past the 8 s wait for the stalled read
+    expect(mockKeychain.unlimited).toBe(paid);
+    // The store could not be asked again: the payer stays unlocked this session, as an offline launch would.
+    expect(u.isUnlimited()).toBe(true);
+  });
+
+  it('re-read: offline, a paid keychain record that answers late counts while the flag file never answers', async () => {
+    await buyerOn102(1);
+    mockStalledFile = 'unlimited.flag';
+    mockKeychainDelay = 3500;
+    jest.resetModules();
+    mockStore = 'offline';
+    const u = require('../unlock.native') as typeof import('../unlock.native');
+    await u.startUnlock();
+    await settle(9000);
+    expect(u.isUnlimited()).toBe(true);
+  });
+
+  it('re-read: a "not owned" waiting on a stalled read never overwrites a newer confirmed purchase', async () => {
+    await buyerOn102(1);
+    mockStalledFile = 'unlimited.flag';
+    mockKeychainDelay = 20000; // the keychain read gives up at 6 s
+    mockStoreNext = ['empty'];
+    jest.resetModules();
+    mockStore = 'owned';
+    const u = require('../unlock.native') as typeof import('../unlock.native');
+    await u.startUnlock();
+    await u.refresh(); // back in the app: the store confirms the purchase
+    expect(u.isUnlimited()).toBe(true);
+    await settle(9000);
+    expect(u.isUnlimited()).toBe(true);
+    expect(mockKeychain.unlimited).toMatch(/^1:/);
+  });
+
   it('a store that says "not owned" again is believed (a refund is still recorded)', async () => {
     const { u } = await slowLaunch(['empty'], 'empty');
     expect(u.isUnlimited()).toBe(false);
@@ -269,8 +313,20 @@ describe('Codex 1.0.3 read: saved files', () => {
     expect(store.getState().data.docs.length).toBe(JSON.parse(book).docs.length);
     expect(store.getState().olderCopy).toBe(true);
     expect(Object.keys(mockDisk).some(k => /^plainbill\.json\.damaged-\d+$/.test(k))).toBe(true);
-    store.dismissOlderCopy();
-    expect(store.getState().olderCopy).toBe(false);
+    // Re-read: stopped before the notice was read, the next launch (main file now gone) still shows it.
+    jest.resetModules();
+    const again = require('../store') as typeof import('../store');
+    await again.init();
+    for (let i = 0; i < 40 && !again.getState().ready; i++) await settle();
+    expect(again.getState().olderCopy).toBe(true);
+    again.dismissOlderCopy();
+    expect(again.getState().olderCopy).toBe(false);
+    expect(mockDisk['plainbill.json.older-opened']).toBeUndefined();
+    jest.resetModules();
+    const third = require('../store') as typeof import('../store');
+    await third.init();
+    for (let i = 0; i < 40 && !third.getState().ready; i++) await settle();
+    expect(third.getState().olderCopy).toBe(false);
     jest.dontMock('../files');
   });
 
@@ -280,6 +336,21 @@ describe('Codex 1.0.3 read: saved files', () => {
     const storage = require('../storage.native') as typeof import('../storage.native');
     expect(await storage.readText('plainbill.json', () => true)).toBe(book);
     expect(storage.tookOlderCopy('plainbill.json')).toBe(false);
+  });
+
+  it('re-read: a kept damaged copy whose read never answers cannot hold a save forever', async () => {
+    jest.resetModules();
+    const storage = require('../storage.native') as typeof import('../storage.native');
+    mockDisk['notes.json'] = '{"a":1}';
+    mockDisk['notes.json.swap'] = 'not json';
+    mockDisk['notes.json.swap.damaged-0'] = 'older damage';
+    mockStalledFile = 'notes.json.swap.damaged-0';
+    const t0 = Date.now();
+    await storage.writeText('notes.json', '{"a":2}', raw => raw.startsWith('{'));
+    expect(Date.now() - t0).toBeLessThan(20000);
+    expect(mockDisk['notes.json']).toBe('{"a":2}');
+    expect(mockDisk['notes.json.swap.damaged-0']).toBe('older damage');
+    expect(mockDisk['notes.json.swap.damaged-1']).toBe('not json');
   });
 
   it('a spare copy whose read never answers cannot hold a save forever', async () => {

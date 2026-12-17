@@ -20,6 +20,7 @@ export async function readText(name: string, valid?: (text: string) => boolean):
 export function tookOlderCopy(_name: string): boolean {
   return false;
 }
+export function clearOlderCopy(_name: string) {}
 
 /** The text of every damaged copy of [name] kept aside. */
 export async function readAside(name: string): Promise<string[]> {

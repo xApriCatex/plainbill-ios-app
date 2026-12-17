@@ -53,16 +53,35 @@ function inOrder<T>(name: string, job: () => Promise<T>): Promise<T> {
 
 type Validator = (text: string) => boolean;
 
-const olderOpened = new Set<string>();
-/** True once after readText opened an earlier copy of [name] because the main file was damaged. */
+// The notice that an earlier copy was opened is written to the phone before the damaged main file is moved aside, so a
+// stop in between still shows it at the next launch; it stays until the person reads it (Codex 1.0.3 re-read).
+const olderMark = (name: string) => `${name}.older-opened`;
+/** True while readText has opened an earlier copy of [name] because the main file was damaged, until cleared. */
 export function tookOlderCopy(name: string): boolean {
-  return olderOpened.delete(name);
+  try {
+    return new File(Paths.document, olderMark(name)).exists;
+  } catch {
+    return false;
+  }
+}
+export function clearOlderCopy(name: string) {
+  try {
+    const f = new File(Paths.document, olderMark(name));
+    if (f.exists) f.delete();
+  } catch {}
+}
+async function markOlderCopy(name: string) {
+  const f = new File(Paths.document, olderMark(name));
+  if (!f.exists) f.create();
+  await f.write('1');
 }
 
 async function archive(name: string, raw: string, move: boolean) {
-  for (let n = 0; ; n++) {
+  // A slot whose read fails or never answers counts as taken: its file is left alone and the next number is tried.
+  for (let n = 0; n < 100; n++) {
     const copy = `${name}.damaged-${n}`;
-    const before = await readOne(copy);
+    const before = await timed(readOne(copy), PREFLIGHT_MS).catch(() => undefined);
+    if (before === undefined) continue;
     if (before === null) {
       if (move) await new File(Paths.document, name).move(new File(Paths.document, copy));
       else await swapText(copy, raw);
@@ -70,6 +89,7 @@ async function archive(name: string, raw: string, move: boolean) {
     }
     if (!move && before === raw) return;
   }
+  throw new Error(`No free slot to keep a damaged copy of ${name}`);
 }
 
 export async function readText(name: string, valid?: Validator): Promise<string | null> {
@@ -86,11 +106,12 @@ export async function readText(name: string, valid?: Validator): Promise<string 
       damaged.push({ name: path, raw });
       continue;
     }
+    // The main file was damaged and an earlier copy opened instead: the caller says so (Codex 1.0.3 read).
+    const older = path !== name && damaged.some(copy => copy.name === name);
     if (damaged.length) await inOrder(name, async () => {
+      if (older) await markOlderCopy(name);
       for (const copy of damaged) await archive(copy.name, copy.raw, true);
     });
-    // The main file was damaged and an earlier copy opened instead: the caller says so (Codex 1.0.3 read).
-    if (path !== name && damaged.some(copy => copy.name === name)) olderOpened.add(name);
     return raw;
   }
   if (!damaged.length) return null;

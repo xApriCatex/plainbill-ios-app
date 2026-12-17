@@ -288,6 +288,29 @@ describe('Codex 1.0.3 read: one empty StoreKit answer during a slow launch read 
     expect(u.isUnlimited()).toBe(true);
   }, 30000);
 
+  // Codex re-read 3: the keychain's paid record answers late (after 3 s), the flag file later still (after the 8 s wait).
+  // The recheck the keychain copy started gets no answer; the flag file's late answer must not write "0" over both copies.
+  it('a paid keychain record late and a paid flag file later still: nothing writes "0" and the buyer keeps Unlimited', async () => {
+    await buyerOn102(1);
+    await newVersionOpens('owned'); // a later 1.0.3 launch stamps both copies
+    const paidFile = mockDisk['unlimited.flag'];
+    const paidKey = mockKeychain.unlimited;
+    mockKeychainDelay = 3500;
+    mockSlowFile = { name: 'unlimited.flag', ms: 12500 };
+    mockStoreNext = ['empty', 'offline'];
+    jest.resetModules();
+    mockStore = 'empty';
+    const u = require('../unlock.native') as typeof import('../unlock.native');
+    await u.startUnlock();
+    await settle(15000);
+    expect(mockDisk['unlimited.flag']).toBe(paidFile);
+    expect(mockKeychain.unlimited).toBe(paidKey);
+    expect(u.isUnlimited()).toBe(true);
+    mockKeychainDelay = 0;
+    mockSlowFile = null;
+    expect(await newVersionOpens('offline')).toMatchObject({ now: true, state: 'owned' });
+  }, 40000);
+
   it('re-read: the keychain answering while the flag file never does still counts at the deadline', async () => {
     await buyerOn102(1);
     const paid = mockKeychain.unlimited;

@@ -108,6 +108,7 @@ function grant(kit: typeof IAP, purchases: IAP.Purchase[], newest = true) {
   verdict = true;
   verdictVersion++;
   possiblyOwned = true;
+  zeroWritten = false;
   // A "not owned" still waiting on a launch read is out of date now (Codex 1.0.3 re-read).
   zeroOwed = false;
   // An older check that found it leaves a newer one, still out, free to answer.
@@ -139,6 +140,7 @@ function notOwned() {
   // outrank it at every later offline launch. "Not owned" is shown, and recorded at the first check after it reads.
   if (unreadCopy) { zeroUnrecorded = true; return; }
   zeroUnrecorded = false;
+  zeroWritten = true;
   return remember('0');
 }
 
@@ -149,6 +151,9 @@ let unreadCopy = false; // a launch read of a saved copy failed (not merely slow
 // A "not owned" was shown but not recorded because a copy could not be read: a paid copy that answers later is checked
 // with the store again, never overwritten by that answer (Codex 1.0.3 re-read 2).
 let zeroUnrecorded = false;
+// The "not owned" verdict was actually written. Only a written verdict is written again over a late copy that disagrees:
+// one that was rechecked with the store (or never recorded) never overwrites a paid copy (Codex 1.0.3 re-read 3).
+let zeroWritten = false;
 const LATE_READ_MS = 8000;
 function settleOwed(late: '1' | '0' | null) {
   if (!zeroOwed) return;
@@ -159,7 +164,7 @@ function settleOwed(late: '1' | '0' | null) {
     void checkAgain(iap).then(answered => {
       if (!answered && verdict === false && !zeroOwed) set({ status: 'owned' });
     });
-  } else if (!unreadCopy) void remember('0');
+  } else if (!unreadCopy) { zeroWritten = true; void remember('0'); }
   else zeroUnrecorded = true;
 }
 
@@ -358,7 +363,7 @@ export async function startUnlock() {
         return settleOwed(v);
       }
       if (verdict !== null) {
-        if (supersedesWrite && v !== null && (v === '1') !== verdict) void remember(verdict ? '1' : '0');
+        if (supersedesWrite && v !== null && (v === '1') !== verdict && (verdict || zeroWritten)) void remember(verdict ? '1' : '0');
         return;
       }
       if (v === '1' && state.status !== 'owned') set({ status: 'owned' });

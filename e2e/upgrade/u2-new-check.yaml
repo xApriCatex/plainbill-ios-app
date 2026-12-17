@@ -1,0 +1,30 @@
+# Upgrade run, the first launch of the new build installed over the live store version (run.sh with E2E_OLD_APP):
+# everything the old version saved in flows 01-04 must be on screen: both invoices with their totals and states, the
+# estimate turned into an invoice, the business name, and the one free send already used this month (kept in the
+# keychain). run.sh then reads the saved file and checks it holds the very same records.
+appId: app.plainbill
+name: The updated app shows what the old version saved
+---
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "Mrs Patel, INV-0002, \\$125\\.00, Draft"
+    timeout: 60000
+- assertVisible: "Mrs Patel, INV-0001, \\$275\\.00, Sent"
+- assertVisible: "1 of 3 free invoices sent this month\\..*"
+- takeScreenshot: u2-invoices-after-update
+- tapOn: "Estimates"
+- extendedWaitUntil:
+    visible: "Mrs Patel, EST-0001, \\$125\\.00, Turned into invoice"
+    timeout: 15000
+- tapOn: "Invoices"
+- extendedWaitUntil:
+    visible: "Mrs Patel, INV-0001, \\$275\\.00, Sent"
+    timeout: 15000
+- tapOn: "Mrs Patel, INV-0001, .*"
+- extendedWaitUntil:
+    visible: "Client, Mrs Patel"
+    timeout: 15000
+- assertVisible: "\\$250\\.00"
+- takeScreenshot: u2-invoice-after-update
+- stopApp

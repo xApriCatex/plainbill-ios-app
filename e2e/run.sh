@@ -57,7 +57,19 @@ done
 echo "Keyboard corrections off:"; defaults read "$PREFS" | grep -E "Keyboard" || true
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b | tail -2
-xcrun simctl install "$UDID" "$APP" || exit 1
+# Upgrade run (APP-CHECKLIST 43ez; .github/workflows/ios-upgrade-test.yml): with E2E_OLD_APP set, the live store
+# version runs the flows up to E2E_SWITCH_AFTER, then the app under test is installed over it with its data kept (as
+# an App Store update does), must show everything the old version saved (e2e/upgrade/u2-new-check.yaml) and the
+# saved file must hold the same records, before the remaining flows run on the carried-over data.
+OLD_APP="${E2E_OLD_APP:-}"
+SWITCH_AFTER="${E2E_SWITCH_AFTER:-04-estimate-to-invoice}"
+if [ -n "$OLD_APP" ]; then
+  test -d "$OLD_APP" || { echo "ROBOT RUN FAILED: no old app at $OLD_APP"; exit 1; }
+  echo "UPGRADE RUN: old app $(cat "$(dirname "$OLD_APP")/BUILT-FROM.txt" 2>/dev/null | head -1) runs the flows up to $SWITCH_AFTER"
+  xcrun simctl install "$UDID" "$OLD_APP" || exit 1
+else
+  xcrun simctl install "$UDID" "$APP" || exit 1
+fi
 NAME="$(basename "$APP" .app)"
 
 # The app's own saved file, read directly after each flow: the screen saying "Saved" is not proof.
@@ -123,7 +135,26 @@ for F in $FLOWS; do
     break
   fi
   check_data "$F" || { FAILED=1; break; }
+  if [ -n "$OLD_APP" ] && [ "$F" = "$SWITCH_AFTER" ]; then
+    echo "==== update: the app under test installed over the old version, data kept ===="
+    xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+    xcrun simctl install "$UDID" "$APP" || { echo "FAILED: installing the new app over the old one"; FAILED=1; break; }
+    plist="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" app 2>/dev/null)/Info"
+    echo "Installed now: $(defaults read "$plist" CFBundleShortVersionString 2>/dev/null) ($(defaults read "$plist" CFBundleVersion 2>/dev/null))"
+    U="u2-new-check"
+    maestro --device "$UDID" test "$HERE/upgrade/$U.yaml" --test-output-dir="$OUT/$U" --debug-output="$OUT/$U/debug" \
+      --flatten-debug-output --format=JUNIT --output="$OUT/$U.xml" || {
+      FAILED=1; echo "FAILED: $U: the updated app does not show what the old version saved."
+      xcrun simctl io "$UDID" screenshot "$OUT/$U-at-failure.png" >/dev/null 2>&1 || true
+      python3 "$HERE/failure_report.py" "$OUT/$U" "$UDID" || true
+      break
+    }
+    # The same records, ids, clients and lines as the old version left (check_data.py's state from its flows).
+    check_data "$SWITCH_AFTER" || { echo "FAILED: the saved file changed across the update"; FAILED=1; break; }
+    SWITCHED=1
+  fi
 done
+if [ -n "$OLD_APP" ] && [ "${SWITCHED:-0}" != 1 ]; then echo "FAILED: the upgrade step never ran"; FAILED=1; fi
 # A run stopped between 04b and 04c must not leave the folder locked for anything read afterwards.
 lock off >/dev/null 2>&1 || true
 

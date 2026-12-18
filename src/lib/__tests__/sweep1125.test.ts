@@ -107,6 +107,7 @@ describe('43da: every text colour reaches 4.5:1 on every background it sits on',
       for (const fg of ['text', 'muted', 'keep', 'toss', 'primary']) {
         for (const bg of ['bg', 'card', 'photoBg', 'banner']) check(`${fg} on ${bg}`, rgb(p[fg]), rgb(p[bg]));
       }
+      for (const s of ['draft', 'sent', 'paid', 'late']) check(`${s} label`, rgb(p[`${s}Ink`]), rgb(p[`${s}Bg`]));
       const page = rgb(p.bg);
       check('primary button', rgb(p.onPrimary), rgb(p.primary));
       check('primary button pressed', fade(rgb(p.onPrimary), page), fade(rgb(p.primary), page));

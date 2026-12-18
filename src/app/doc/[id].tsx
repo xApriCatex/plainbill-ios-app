@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { oncePerBurst } from '@/lib/burst';
 import { decimalMark, decimalsNote, editText, format, FULL_RATE, lineTotal, parseCents, parseMilli, parseRate, plainCents, plainMilli, plainRate } from '@/lib/money';
 import { clearInvalid, invalidReason, markInvalid } from '@/lib/invalid';
-import { docTotals, itemsOf, openedIn, overdue, roundingOf, shownClient, statusWord, type Item } from '@/lib/model';
+import { docTotals, itemsOf, openedIn, overdue, roundingOf, shownClient, type Item } from '@/lib/model';
 import { dueFrom, suggestions } from '@/lib/ops';
 import { sendPdf, sentThisSession } from '@/lib/send';
 import * as store from '@/lib/store';
@@ -19,6 +19,7 @@ import { DateField } from '@/ui/DateField';
 import { Field, NumberField } from '@/ui/Field';
 import { Icon } from '@/ui/Icon';
 import { SaveNote } from '@/ui/SaveNote';
+import { StatusLabel } from '@/ui/StatusLabel';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
 import { est, Tax } from '@/lib/words';
@@ -130,9 +131,7 @@ export default function DocScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.wrap, { paddingBottom: 140 + insets.bottom }]}>
         <View style={styles.statusRow}>
-          <Text style={[styles.status, { color: late ? c.toss : doc.status === 'PAID' ? c.keep : c.muted }]}>
-            {late ? 'Overdue' : statusWord(doc)}
-          </Text>
+          <StatusLabel doc={doc} late={late} />
           {from && <Text style={[styles.small, { color: c.muted }]}>From {est} {from.number}</Text>}
         </View>
 
@@ -441,7 +440,6 @@ const styles = StyleSheet.create({
   wrap: { padding: 16, gap: 14 },
   gone: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
   statusRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  status: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
   card: {
     flexDirection: 'row',
     alignItems: 'center',

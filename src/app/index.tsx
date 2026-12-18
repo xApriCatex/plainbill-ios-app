@@ -14,7 +14,9 @@ import { useStore } from '@/lib/store';
 import { useUnlock } from '@/lib/unlock';
 import { notify } from '@/ui/ask';
 import { Button } from '@/ui/Button';
+import { EmptyArt } from '@/ui/EmptyArt';
 import { SaveNote } from '@/ui/SaveNote';
+import { StatusLabel } from '@/ui/StatusLabel';
 import { haptic, useColors } from '@/ui/theme';
 import { useBigText } from '@/ui/bigText';
 import { Est, est, usesQuote } from '@/lib/words';
@@ -128,15 +130,18 @@ export default function Home() {
   );
 
   const empty = (
-    <Text style={[styles.empty, { color: c.muted }]}>
-      {!ready
-        ? ''
-        : tab === 'INV'
-          ? 'No invoices yet. Tap New invoice to write your first one.'
-          : tab === 'EST'
-            ? `No ${est}s yet. ${usesQuote ? 'A' : 'An'} ${est} turns into an invoice in two taps (More, then Turn into invoice) when the job is done.`
-            : 'No clients yet. Clients you add are kept for every new document.'}
-    </Text>
+    <View style={styles.emptyBox}>
+      {ready && !loadFailed && <EmptyArt kind={tab} />}
+      <Text style={[styles.empty, { color: c.muted }]}>
+        {!ready
+          ? ''
+          : tab === 'INV'
+            ? 'No invoices yet. Tap New invoice to write your first one.'
+            : tab === 'EST'
+              ? `No ${est}s yet. ${usesQuote ? 'A' : 'An'} ${est} turns into an invoice in two taps (More, then Turn into invoice) when the job is done.`
+              : 'No clients yet. Clients you add are kept for every new document.'}
+      </Text>
+    </View>
   );
 
   return (
@@ -194,13 +199,7 @@ export default function Home() {
                   <Text style={[styles.amount, { color: c.text }]} numberOfLines={one}>
                     {format(r.total, r.doc.currency)}
                   </Text>
-                  <Text
-                    style={[
-                      styles.state,
-                      { color: late ? c.toss : r.doc.status === 'PAID' ? c.keep : c.muted },
-                    ]}>
-                    {state}
-                  </Text>
+                  <StatusLabel doc={r.doc} late={late} />
                 </View>
               </Row>
             );
@@ -240,7 +239,8 @@ const styles = StyleSheet.create({
   banner: { borderRadius: 12, padding: 14 },
   bannerText: { fontSize: 15, lineHeight: 21 },
   quota: { fontSize: 13, lineHeight: 18 },
-  empty: { fontSize: 16, lineHeight: 22, textAlign: 'center', paddingHorizontal: 32, paddingTop: 48 },
+  empty: { fontSize: 16, lineHeight: 22, textAlign: 'center', paddingHorizontal: 32 },
+  emptyBox: { paddingTop: 36, gap: 20 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -254,10 +254,9 @@ const styles = StyleSheet.create({
   },
   main: { fontSize: 17, lineHeight: 22, fontWeight: '600' },
   sub: { fontSize: 14, lineHeight: 19, marginTop: 2, fontVariant: ['tabular-nums'] },
-  right: { alignItems: 'flex-end', maxWidth: '50%' },
+  right: { alignItems: 'flex-end', maxWidth: '50%', gap: 4 },
   stacked: { flexDirection: 'column', alignItems: 'stretch', gap: 4 },
   rightStacked: { alignItems: 'flex-start', maxWidth: '100%' },
   amount: { fontSize: 17, lineHeight: 22, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  state: { fontSize: 13, lineHeight: 18, marginTop: 2 },
   bar: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 10 },
 });

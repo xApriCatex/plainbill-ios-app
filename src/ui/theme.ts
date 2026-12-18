@@ -13,6 +13,15 @@ const light = {
   primary: '#1F3A5F', // ink blue
   onPrimary: '#FFFFFF',
   banner: '#FFF4D6',
+  // status labels: fill and its own ink (4.5:1 or better, sweep1125.test.ts)
+  draftBg: '#E9E5DB',
+  draftInk: '#5A5750',
+  sentBg: '#DCE6F3',
+  sentInk: '#1F3A5F',
+  paidBg: '#D6EDDD',
+  paidInk: '#135C32',
+  lateBg: '#F9DDD8',
+  lateInk: '#962319',
 };
 
 const dark: typeof light = {
@@ -27,6 +36,14 @@ const dark: typeof light = {
   primary: '#C9D8EE',
   onPrimary: '#14243A',
   banner: '#2E2817',
+  draftBg: '#33322F',
+  draftInk: '#CFCCC4',
+  sentBg: '#22334D',
+  sentInk: '#C9D8EE',
+  paidBg: '#173A26',
+  paidInk: '#8ADBAA',
+  lateBg: '#4A211D',
+  lateInk: '#FFA99F',
 };
 
 export type Colors = typeof light;

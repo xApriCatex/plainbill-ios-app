@@ -22,6 +22,6 @@ export function StatusLabel({ doc, late }: { doc: Doc; late: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  pill: { alignSelf: 'flex-start', borderRadius: 7, paddingHorizontal: 8, paddingVertical: 2 },
+  pill: { borderRadius: 7, paddingHorizontal: 8, paddingVertical: 2 },
   word: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
 });

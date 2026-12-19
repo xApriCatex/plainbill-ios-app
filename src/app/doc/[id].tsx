@@ -202,7 +202,12 @@ export default function DocScreen() {
               setTyped(it.description);
             }}
             // Hidden a moment after the field lets go, so a tap on an offer still lands on it.
-            onBlur={() => setTimeout(() => setFocusLine(f => (f === it.id ? null : f)), 250)}
+            onBlur={() => {
+              setTimeout(() => setFocusLine(f => (f === it.id ? null : f)), 250);
+              // The iPhone keyboard can add a space after a picked line (robot run 50414382296): it is not kept.
+              const now = getState().era === era.current ? getState().data.items.find(x => x.id === it.id) : undefined;
+              if (now && now.description !== now.description.trimEnd()) store.editItem(it.id, { description: now.description.trimEnd() });
+            }}
             onType={s => {
               touch();
               setTyped(s);

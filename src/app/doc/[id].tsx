@@ -68,6 +68,8 @@ export default function DocScreen() {
 
   // Thrown away on leaving only if it was new, never touched, its PDF never left the phone, and no restore came between.
   const touched = useRef(false);
+  // The line whose words are being typed. The iPhone keyboard can still change a field as it lets go of it.
+  const typingIn = useRef<number | null>(null);
   useEffect(
     () => () => {
       if (fresh && !touched.current && !sentThisSession.has(id) && getState().era === era.current) store.dropIfEmpty(id);
@@ -198,11 +200,13 @@ export default function DocScreen() {
             focused={focusLine === it.id}
             typed={focusLine === it.id ? typed : ''}
             onFocus={() => {
+              typingIn.current = it.id;
               setFocusLine(it.id);
               setTyped(it.description);
             }}
             // Hidden a moment after the field lets go, so a tap on an offer still lands on it.
             onBlur={() => {
+              if (typingIn.current === it.id) typingIn.current = null;
               setTimeout(() => setFocusLine(f => (f === it.id ? null : f)), 250);
               // The iPhone keyboard can add a space after a picked line (robot run 50414382296): it is not kept.
               const now = getState().era === era.current ? getState().data.items.find(x => x.id === it.id) : undefined;
@@ -211,7 +215,7 @@ export default function DocScreen() {
             onType={s => {
               touch();
               setTyped(s);
-              store.editItem(it.id, { description: s });
+              store.editItem(it.id, { description: typingIn.current === it.id ? s : s.trimEnd() });
             }}
             onPick={(description, unitCents) => {
               touch();

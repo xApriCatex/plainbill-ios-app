@@ -64,7 +64,7 @@ function after(data: Data, now: number): number {
 
 function copyItems(items: readonly Item[], fromDoc: number, toDoc: number, firstId: number): Item[] {
   let id = firstId;
-  return items.filter(i => i.docId === fromDoc).map(i => ({ ...i, id: id++, docId: toDoc }));
+  return items.filter(i => i.docId === fromDoc).map(i => ({ ...i, description: i.description.trimEnd(), id: id++, docId: toDoc }));
 }
 
 /** Throws when no number is left: callers check numbersLeft first (store.createDoc does). */

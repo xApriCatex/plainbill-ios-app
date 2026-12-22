@@ -620,6 +620,7 @@ describe('December rules', () => {
     expect(u._state().busy).toBe(true);
     await restore;
     expect(u._state().busy).toBe(false);
+    expect(u._state().error).toMatch(/approval/);
   });
 
   it('43hm: timeout checks ownership and a late failure cannot end the retry', async () => {
@@ -697,6 +698,34 @@ describe('December rules', () => {
     expect(second.keep('retry')).toBe(true);
     second.finish();
     expect(done).toHaveBeenCalledTimes(2);
+  });
+
+  it('43hk: a logo saved after cancellation is thrown away', async () => {
+    const store = freshStore();
+    await store.init();
+    const current = jest.fn(() => true);
+    const saved = store.setLogo('picture', 'png', current);
+    current.mockReturnValue(false);
+    expect(await saved).toBe(false);
+    expect(store.getState().data.business.logo).toBeNull();
+    expect(mockLogosDeleted).toContain('logo.png');
+  });
+
+  it('43hn: another lost row adds to the earlier loss only once', async () => {
+    let store = freshStore();
+    for (let n = 1; n <= 2; n++) {
+      mockFiles['plainbill.json'] = JSON.stringify({ ...store.getState().data, docs: [null] });
+      jest.resetModules();
+      store = require('../store');
+      await store.init();
+      store.editBusiness({ name: String(n) });
+      await store.flush();
+      expect(store.damagedRecords()).toBe(n);
+    }
+    jest.resetModules();
+    store = require('../store');
+    await store.init();
+    expect(store.damagedRecords()).toBe(2);
   });
 
   it('43hn: successive damaged books each keep their own original', async () => {

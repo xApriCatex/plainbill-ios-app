@@ -23,7 +23,7 @@ type Base = {
 };
 
 export function Field({ value, onChange, ...p }: Base & { value: string; onChange: (s: string) => void }) {
-  return <Box {...p} value={value} onChange={onChange} />;
+  return <Box placeholder="Optional" {...p} value={value} onChange={onChange} />;
 }
 
 function Box({
@@ -122,6 +122,7 @@ export function NumberField({
 
   return (
     <Box
+      placeholder={always ? 'Enter a value' : '0 if blank'}
       {...p}
       keyboardType={p.keyboardType ?? 'decimal-pad'}
       value={text}

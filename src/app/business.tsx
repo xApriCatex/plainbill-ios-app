@@ -232,6 +232,7 @@ export default function BusinessScreen() {
       <View style={styles.pair}>
         <Field
           label="Currency for new documents"
+          placeholder="Enter a code"
           style={{ flex: 1 }}
           value={currency}
           autoCapitalize="characters"

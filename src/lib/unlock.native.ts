@@ -117,9 +117,9 @@ function grant(kit: typeof IAP, purchases: IAP.Purchase[], newest = true) {
   set({ status: 'owned', busy: !!restoring, error: null });
   return remember('1').then(async saved => {
     if (!saved || verdict !== true) return;
-    await Promise.all(purchases.map(purchase =>
+    await soon(Promise.all(purchases.map(purchase =>
       kit.finishTransaction({ purchase, isConsumable: false }).catch(() => undefined),
-    ));
+    )), null);
   });
 }
 
@@ -180,9 +180,11 @@ const ASK_TO_BUY = 'Waiting for approval. Unlimited unlocks as soon as the purch
 const counts = (p: { productId: string; revocationDateIOS?: number | null; purchaseState?: string }) =>
   p.productId === SKU && p.revocationDateIOS == null && p.purchaseState !== 'pending';
 
+let waitVersion = 0;
 function waiting() {
   if (isUnlimited()) return;
   changes++;
+  waitVersion++;
   set({ status: 'waiting', busy: !!restoring, error: ASK_TO_BUY });
 }
 
@@ -201,7 +203,7 @@ async function takenBack(p: IAP.Purchase, synced: boolean) {
     const all = await soon(iap.getAvailablePurchases({ onlyIncludeActiveItemsIOS: false }), null);
     if (!all || all.some(counts)) return false;
     const mine = all.find(t => t.productId === SKU && t.id === p.id);
-    return mine ? mine.revocationDateIOS != null : synced;
+    return mine ? 'revocationDateIOS' in mine && mine.revocationDateIOS != null : synced;
   } catch {
     return false;
   }
@@ -509,6 +511,8 @@ export function restore(): Promise<RestoreResult> {
 async function doRestore(): Promise<RestoreResult> {
   set({ busy: true, error: state.status === 'waiting' ? ASK_TO_BUY : null });
   ++changes;
+  const atSync = reported;
+  const waitAtStart = waitVersion;
   if (!(await connect()) || !iap) return 'failed';
   let synced = true;
   try {
@@ -518,12 +522,12 @@ async function doRestore(): Promise<RestoreResult> {
   }
   const seen = ++changes;
   const before = verdictVersion;
-  const found = await soon(owns(synced), null, 10_000);
+  const found = await soon(owns(synced && atSync === reported), null, 10_000);
   if (found?.length) {
     await settle(iap, found, seen, before);
     return isUnlimited() ? 'restored' : 'failed';
   }
-  if (synced && found && state.status === 'waiting') {
+  if (synced && found && state.status === 'waiting' && waitAtStart === waitVersion) {
     set({ status: 'free', error: null });
     if (seen !== changes) return 'none';
   }
@@ -532,6 +536,7 @@ async function doRestore(): Promise<RestoreResult> {
     return isUnlimited() ? 'restored' : 'failed';
   }
   if (found) await notOwned();
+  if (state.status === 'waiting') return 'failed';
   return isUnlimited() ? 'restored' : found && synced ? 'none' : 'failed';
 }
 

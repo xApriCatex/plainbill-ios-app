@@ -11,7 +11,7 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
 const STATUSES = ['DRAFT', 'SENT', 'PAID', 'CONVERTED'] as const;
 
-export type Repaired = { data: Data; fixed: number };
+export type Repaired = { data: Data; fixed: number; marked?: number };
 
 /** Null when the file is not Plainbill data at all (then saving stays locked, as before). */
 export function repairData(raw: unknown, currency: string, today: number): Repaired | null {
@@ -148,6 +148,7 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
   ids.clear();
   const items: Item[] = [];
   let pos = 0;
+  let marked = 0;
   for (const i of Array.isArray(raw.items) ? raw.items : []) {
     pos++;
     if (!isObj(i) || !firstUse(i.id) || !isInt(i.docId) || !docIds.has(i.docId)) {
@@ -166,6 +167,7 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
       // A lost amount is never shown as a real 0: the line asks to be checked, and the invoice cannot go out until it is.
       ...reviewOf(!priceOk, !qtyOk, i.review, mark),
     });
+    if (touched && items[items.length - 1].review) marked++;
     done();
   }
   // Without the lists the documents would open empty or clientless: that is damage, not a fresh start.
@@ -178,7 +180,7 @@ export function repairData(raw: unknown, currency: string, today: number): Repai
     else fixed++;
   }
   for (const r of [...clients, ...docs, ...items]) lastId = Math.max(lastId, r.id);
-  return { data: { business, clients, docs, items, lastId }, fixed };
+  return { data: { business, clients, docs, items, lastId }, fixed, ...(marked ? { marked } : {}) };
 }
 
 /** A lost price or quantity, or one still waiting to be checked, stays marked by which number it is. */

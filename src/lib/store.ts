@@ -44,7 +44,9 @@ const SENT_KEY = 'sent';
 // save of the repaired book must not erase the warning on the next launch.
 const DAMAGE = 'plainbill.repairs';
 let affected = 0;
-let recorded = 0;
+let recorded = '';
+let repairStamp = '';
+let unarchived: string | null = null;
 export function damagedRecords() {
   return affected + state.data.items.filter(i => i.review).length;
 }
@@ -54,8 +56,11 @@ async function keepOriginal(raw: string) {
   for (let n = 0; ; n++) {
     const name = n ? `${DATA_FILE}.records.damaged-${n}` : DAMAGED_COPY;
     const copy = await readText(name);
-    if (copy === raw) return;
-    if (copy === null) return writeText(name, raw);
+    if (copy === raw) return n;
+    if (copy === null) {
+      await writeText(name, raw);
+      return n;
+    }
   }
 }
 
@@ -178,9 +183,9 @@ function saveNow(): Promise<void> {
         // The counted free sends ride along in the book's own file as a second copy of the keychain list, so a
         // keychain that refuses a write never loses them at the next start (counts only ever grow: both are merged).
         const { data, sent } = state;
-        if (recorded !== affected) {
-          await writeText(DAMAGE, String(affected));
-          recorded = affected;
+        if (recorded !== repairStamp) {
+          await writeText(DAMAGE, repairStamp);
+          recorded = repairStamp;
         }
         await writeBook(data, sent);
         if (noted && sent.includes(noted.key)) noted = null;
@@ -285,21 +290,30 @@ async function loadBook() {
     const { held, damaged } = sends.inspectSent(rawSent === undefined ? [] : rawSent);
     const fileSent = damaged ? sends.merge(held, [sends.exhausted(sends.monthOf(new Date()))]) : held;
     const fixed = r.fixed + (damaged ? 1 : 0);
+    let slot: number | undefined;
     if (fixed > 0) {
+      unarchived = raw;
       // Make readable records available while their original bytes are being kept. A hung copy still locks the book.
       if (!failedData) {
         failedData = r.data;
         set({ data: r.data, repaired: fixed, loadFailed: true });
       }
-      await keepOriginal(raw);
+      slot = await keepOriginal(raw);
+      if (unarchived === raw) unarchived = null;
     }
     const previous = await readText(DAMAGE);
     if (!current()) return;
-    recorded = Number(previous);
-    if (!Number.isSafeInteger(recorded) || recorded < 0) throw new Error('Invalid repair count');
-    // Lines marked for review carry their own warning until the missing values are entered.
-    const marked = r.data.items.filter(i => i.review).length;
-    affected = Math.max(recorded, fixed - marked);
+    // Store the archive slot with its count. If the book write failed after the
+    // count landed, reopening the same damaged original must not count it twice.
+    recorded = previous ?? '';
+    const entry = /^(\d+):(\d+)$/.exec(recorded);
+    if (recorded && !entry) throw new Error('Invalid repair count');
+    affected = Number(entry?.[2] ?? 0);
+    repairStamp = recorded;
+    if (slot !== undefined && String(slot) !== entry?.[1]) {
+      affected += fixed - (r.marked ?? 0);
+      repairStamp = `${slot}:${affected}`;
+    }
     openBook(r.data, sends.merge(state.sent, fileSent), fixed);
     if (older) set({ olderCopy: true });
     if (damaged) void saveNow();
@@ -652,6 +666,11 @@ export const RESTORE_CHANGES_UNSAVED =
   'Your data changed while the backup was being restored, and the phone could not save your changes over it yet. Keep Plainbill open, free up some space, then tap Try again on the warning.';
 
 async function restoreBook(c: Contents): Promise<void> {
+  if (unarchived !== null) {
+    const original = unarchived;
+    await within(keepOriginal(original));
+    if (unarchived === original) unarchived = null;
+  }
   const requested = state.data;
   const era = state.era;
   const old = requested.business.logo;
@@ -705,10 +724,11 @@ async function restoreBook(c: Contents): Promise<void> {
   clearOlderCopy?.(DATA_FILE);
   set({ data: { ...data, business }, sent: merged, loadFailed: false, repaired: 0, olderCopy: false, era: era + 1 });
   affected = 0;
-  if (recorded) {
+  repairStamp = '';
+  if (recorded || wasLocked) {
     try {
-      await within(writeText(DAMAGE, '0'));
-      recorded = 0;
+      await within(writeText(DAMAGE, ''));
+      recorded = '';
     } catch {
       // A later save retries the clear. Until then a restart errs on the side of warning.
     }

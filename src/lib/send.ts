@@ -18,12 +18,12 @@ import { isUnlimited } from './unlock';
 export type Outcome = { result: 'sent' | 'closed' | 'limit' | 'failed'; message?: string; unsaved?: boolean };
 
 // Ask before rendering or writing anything. A dismissed home notice is not consent.
-async function complete(kind: 'PDF' | 'backup' | 'spreadsheet'): Promise<Outcome | null> {
+async function complete(kind: 'PDF' | 'backup' | 'spreadsheet', docId?: number): Promise<Outcome | null> {
   const { data, loadFailed, era } = getState();
   const count = damagedRecords();
   if (loadFailed) return { result: 'failed', message: 'Plainbill could not read your saved data, so no file was made.' };
   if (!count) return null;
-  const figures = data.items.some(i => !i.review && !blankLine(i));
+  const figures = data.items.some(i => (docId === undefined || i.docId === docId) && !i.review && !blankLine(i));
   const details = data.clients.some(c => c.name || c.email || c.phone || c.address) ||
     data.business.name || data.business.email || data.business.address || data.business.phone;
   if (!figures && !(kind === 'backup' && details)) {
@@ -83,7 +83,7 @@ async function sendOne(docId: number, tappedEra: number): Promise<Outcome> {
     return { result: 'failed', message: 'A line on this document lost its price or quantity in a damaged file. Check the marked lines, then send it.' };
   }
   if (damagedRecords() || getState().loadFailed) {
-    const stop = await complete('PDF');
+    const stop = await complete('PDF', docId);
     if (stop) return stop;
   }
   // Who this send is about, kept to check against when the share sheet closes: the same record (ids are never

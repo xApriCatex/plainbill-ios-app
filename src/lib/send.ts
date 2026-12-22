@@ -4,6 +4,7 @@ import { getLocales } from 'expo-localization';
 import { AppState } from 'react-native';
 
 import { csv, exportBackup } from './backup';
+import { errorWords } from './error-words';
 import { cacheText, logoBase64, logoDataUri } from './files';
 import { invalidReason } from './invalid';
 import { isoDay } from './model';
@@ -27,7 +28,8 @@ function locale(): string | undefined {
   }
 }
 
-const why = (e: unknown, fallback: string) => (e instanceof Error && e.message ? `${fallback} (${e.message})` : fallback);
+/** Rule 43ht: what could not be made, then our own reason if there is one; never the phone's raw text. */
+const why = (e: unknown, fallback: string) => `${fallback} ${errorWords(e)}`;
 
 /** Ids of documents whose PDF has left the phone this session: those are never thrown away as empty. */
 export const sentThisSession = new Set<number>();

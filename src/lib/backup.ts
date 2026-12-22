@@ -262,7 +262,7 @@ export function readBackup(text: string, currency = 'USD'): Contents {
   try {
     return parse(o, currency);
   } catch (e) {
-    if (e instanceof Damaged) throw new Error(e.message);
+    if (e instanceof Damaged) throw new Error(e.message); // raw-ok: Damaged holds our own sentence
     throw new Error('This backup file is damaged.');
   }
 }

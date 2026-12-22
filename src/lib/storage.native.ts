@@ -32,7 +32,7 @@ async function readOne(name: string): Promise<string | null> {
       } catch (e) {
         const there = listed(name);
         if (there === false) return null;
-        if (there === undefined && NOT_FOUND.test(e instanceof Error ? e.message : String(e))) return null;
+        if (there === undefined && NOT_FOUND.test(e instanceof Error ? e.message : String(e))) return null; // raw-ok: read, not shown
         throw e;
       }
     } catch (e) {

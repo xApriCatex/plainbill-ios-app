@@ -113,11 +113,11 @@ export default function DocScreen() {
       router.push({ pathname: '/unlock', params: { limit: '1' } });
     } else if (r.result === 'failed') {
       haptic.no();
-      notify('The PDF was not sent', r.message);
+      notify('The PDF was not sent', r.message); // raw-ok: send.ts words it
     } else if (r.result === 'sent' && r.unsaved) {
       // The PDF went, but its new status is not on the phone yet: say so plainly, and no rating prompt.
       haptic.no();
-      notify('Sent, but not saved', r.message);
+      notify('Sent, but not saved', r.message); // raw-ok: send.ts words it
     } else if (r.result === 'sent') {
       haptic.done();
       touch();

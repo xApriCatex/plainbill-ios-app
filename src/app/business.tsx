@@ -21,6 +21,7 @@ import { Button } from '@/ui/Button';
 import { Field, NumberField } from '@/ui/Field';
 import { SaveNote } from '@/ui/SaveNote';
 import { haptic, useColors } from '@/ui/theme';
+import { errorWords } from '@/lib/error-words';
 
 const MARK = decimalMark();
 const CONTACT = 'apricate00@gmail.com';
@@ -72,7 +73,7 @@ export default function BusinessScreen() {
       else haptic.no();
     } catch (e) {
       haptic.no();
-      notify('The logo was not added', `That picture could not be read (${e instanceof Error ? e.message : String(e)}).`);
+      notify('The logo was not added', errorWords(e, 'That picture could not be read. Try another one.'));
     } finally {
       setBusy(null);
     }
@@ -84,7 +85,7 @@ export default function BusinessScreen() {
     setBusy(null);
     if (r.result === 'failed') {
       haptic.no();
-      notify(what === 'backup' ? 'The backup was not made' : 'The spreadsheet was not made', r.message);
+      notify(what === 'backup' ? 'The backup was not made' : 'The spreadsheet was not made', r.message); // raw-ok: send.ts words it
     } else if (r.result === 'sent') haptic.done();
   };
 
@@ -98,7 +99,7 @@ export default function BusinessScreen() {
         contents = store.readBackupText(await readPicked(r.assets[0].uri));
       } catch (e) {
         haptic.no();
-        notify('Nothing was restored', e instanceof Error ? e.message : String(e));
+        notify('Nothing was restored', errorWords(e));
         return;
       }
       const before = store.getState().data;
@@ -119,7 +120,7 @@ export default function BusinessScreen() {
       notify('Backup restored', `Plainbill now holds ${contents.summary}.${contents.note ? ` ${contents.note}` : ''}`);
     } catch (e) {
       haptic.no();
-      const message = e instanceof Error ? e.message : String(e);
+      const message = errorWords(e);
       notify(message === store.RESTORE_CHANGES_UNSAVED ? 'Changes not saved yet' : 'Nothing was restored', message);
     } finally {
       setBusy(null);

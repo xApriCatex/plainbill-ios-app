@@ -6,6 +6,7 @@ import { AppState } from 'react-native';
 
 import { readSecret, readText, writeSecret, writeText } from './storage';
 import { SKU, type RestoreResult, type UnlockState } from './unlock-common';
+import { purchaseWords } from './error-words';
 
 export { PRIVACY, SITE, SKU, type RestoreResult, type UnlockState } from './unlock-common';
 
@@ -169,6 +170,8 @@ function settleOwed(late: '1' | '0' | null) {
 }
 
 const NO_STORE = "Couldn't reach the App Store. Check your connection and try again.";
+/** Rule 43ht: said for every failure that isn't the connection, never Apple's raw text. */
+const BUY_FAILED = "The purchase didn't go through. Try again in a moment. If you have already paid, tap Restore purchase.";
 const ASK_TO_BUY = 'Waiting for approval. Unlimited unlocks as soon as the purchase is approved.';
 
 /** Rule 43cb: a purchase Apple has revoked (refunded, family sharing ended) or one still waiting never counts as owned,
@@ -184,7 +187,7 @@ function failure(kit: typeof IAP, e: { code?: string; message?: string } | undef
     changes++;
     return ASK_TO_BUY;
   }
-  return e?.message || NO_STORE;
+  return purchaseWords(e, NO_STORE, BUY_FAILED);
 }
 
 /** The active purchases for Unlimited, or null when StoreKit could not answer. */

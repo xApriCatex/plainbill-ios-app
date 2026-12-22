@@ -671,11 +671,11 @@ describe('December rules', () => {
     const { pickerWait } = require('../picker') as typeof import('../picker');
     const drop = jest.fn();
     const done = jest.fn();
-    const first = pickerWait(drop, done);
+    const first = pickerWait(done, drop);
     first.keep('picked');
     first.cancel();
     expect(drop).toHaveBeenCalledWith('picked');
-    const second = pickerWait(drop, done);
+    const second = pickerWait(done, drop);
     expect(first.keep('late')).toBe(false);
     first.finish();
     expect(drop.mock.calls).toEqual([['picked'], ['late']]);

@@ -60,6 +60,7 @@ jest.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US
 
 const mockKit = {
   owned: false,
+  refunded: false,
   connects: true,
   products: [{ id: 'app.plainbill.unlimited', displayPrice: '$4.99' }] as { id: string; displayPrice: string }[] | 'throws',
   fetches: 0,
@@ -70,7 +71,11 @@ jest.mock(
   () => ({
     ErrorCode: { UserCancelled: 'user-cancelled' },
     initConnection: async () => mockKit.connects,
-    getAvailablePurchases: async () => (mockKit.owned ? [{ productId: 'app.plainbill.unlimited' }] : []),
+    getAvailablePurchases: async ({ onlyIncludeActiveItemsIOS }: { onlyIncludeActiveItemsIOS: boolean }) => {
+      const p = { productId: 'app.plainbill.unlimited', id: 'tx' };
+      if (mockKit.owned) return [p];
+      return mockKit.refunded && !onlyIncludeActiveItemsIOS ? [{ ...p, revocationDateIOS: 1 }] : [];
+    },
     finishTransaction: async () => undefined,
     restorePurchases: async () => undefined,
     fetchProducts: async () => {
@@ -93,6 +98,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 const SKU = 'app.plainbill.unlimited';
 
 beforeEach(() => {
+  mockKit.refunded = false;
   clear(mockFiles);
   clear(mockSecrets);
   mockSecretReads = 'ok';
@@ -293,12 +299,14 @@ describe('H2: a refund while the PDF is made stops the fourth send', () => {
     await u.startUnlock();
     for (let k = 0; k < 3; k++) expect((await send.sendPdf(invoice(store))).result).toBe('sent');
     mockKit.owned = true;
-    mockKit.onPurchase!({ productId: SKU });
+    const purchase = { productId: SKU, id: 'tx' };
+    mockKit.onPurchase!(purchase);
     expect(u.isUnlimited()).toBe(true);
     const fourth = invoice(store);
     const shares = mockShares;
     mockDuringPdf = async () => {
       mockKit.owned = false;
+      mockKit.refunded = true;
       await u.refresh();
     };
     expect((await send.sendPdf(fourth)).result).toBe('limit');

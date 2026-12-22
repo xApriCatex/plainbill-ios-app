@@ -233,9 +233,10 @@ export const BUY_MS = 60_000;
 let buyTimer: ReturnType<typeof setTimeout> | undefined;
 
 function armBuyTimer() {
+  const app = AppState;
   clearTimeout(buyTimer);
   buyTimer = setTimeout(() => {
-    if (!state.busy || restoring || AppState.currentState !== 'active') return;
+    if (!state.busy || restoring || app.currentState !== 'active') return;
     buyRun++;
     gaveUp = true;
     set({ busy: false });

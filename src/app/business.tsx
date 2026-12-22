@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { pickerWait } from '@/lib/picker';
-import { discardPicked, logoSrc, readPicked } from '@/lib/files';
+import { logoSrc, readPicked } from '@/lib/files';
 import { canBillIn, decimalMark, editText, isCurrency, minorUnits, parseRate, plainRate } from '@/lib/money';
 import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import { sendBackup, sendCsv } from '@/lib/send';
@@ -51,7 +51,7 @@ export default function BusinessScreen() {
     if (busy || picking.current) return null;
     setBusy(kind);
     setWaiting(true);
-    const job = pickerWait(discardPicked, () => {
+    const job = pickerWait(() => {
       picking.current = null;
       setWaiting(false);
       setBusy(null);
@@ -61,7 +61,10 @@ export default function BusinessScreen() {
   }
 
   const waitNote = waiting && (
-    <Button label="Stop waiting" kind="plain" onPress={() => picking.current?.cancel()} />
+    <>
+      <Text style={[styles.body, { color: c.muted }]}>{busy === 'logo' ? 'Waiting for the picture.' : 'Waiting for the backup file.'}</Text>
+      <Button label="Stop waiting" kind="plain" onPress={() => picking.current?.cancel()} />
+    </>
   );
 
   const edit = (change: Parameters<typeof store.editBusiness>[0]) => store.editBusiness(change);

@@ -301,14 +301,14 @@ async function loadBook() {
       slot = await keepOriginal(raw);
       if (unarchived === raw) unarchived = null;
     }
-    const previous = await readText(DAMAGE);
+    // This small note only counts. One that can't be read never keeps a readable book shut: it is counted as one.
+    const previous = await readText(DAMAGE).catch(e => { console.warn('repair count', e); return null; });
     if (!current()) return;
     // Store the archive slot with its count. If the book write failed after the
     // count landed, reopening the same damaged original must not count it twice.
     recorded = previous ?? '';
     const entry = /^(\d+):(\d+)$/.exec(recorded);
-    if (recorded && !entry) throw new Error('Invalid repair count');
-    affected = Number(entry?.[2] ?? 0);
+    affected = Number(entry?.[2] ?? (recorded ? 1 : 0));
     repairStamp = recorded;
     if (slot !== undefined && String(slot) !== entry?.[1]) {
       affected += fixed - (r.marked ?? 0);

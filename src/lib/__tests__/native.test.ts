@@ -588,6 +588,142 @@ function freshUnlock(cached: string | null = null) {
   return { u, SKU, status: () => (u.isUnlimited() ? 'owned' : 'free') };
 }
 
+const mockConfirm = jest.fn(async (_title: string, _message: string) => true);
+jest.mock('../../ui/ask', () => ({ confirm: mockConfirm }));
+
+describe('December rules', () => {
+  it('43hi: approval survives leaving the screen and an empty check until synced Restore', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    await u.buy();
+    kit.onError!({ code: 'pending' });
+    u.clearError();
+    await u.refresh();
+    await u.buy();
+    expect(u._state()).toMatchObject({ busy: false, error: expect.stringMatching(/approval/) });
+    expect(kit.calls.filter(([n]) => n === 'requestPurchase')).toHaveLength(1);
+    kit.restoreThrows = true;
+    await u.restore();
+    expect(u._state().error).toMatch(/approval/);
+    kit.restoreThrows = false;
+    expect(await u.restore()).toBe('none');
+    expect(u._state().error).toBeNull();
+  });
+
+  it('43hm: errors and pending never release Restore', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    const restore = u.restore();
+    kit.onError!({ code: 'network' });
+    expect(u._state().busy).toBe(true);
+    kit.onError!({ code: 'pending' });
+    expect(u._state().busy).toBe(true);
+    await restore;
+    expect(u._state().busy).toBe(false);
+  });
+
+  it('43hm: timeout checks ownership and a late failure cannot end the retry', async () => {
+    jest.useFakeTimers();
+    try {
+      const { u } = freshUnlock();
+      await u.startUnlock();
+      let reject!: (e: unknown) => void;
+      kit.request = new Promise((_, no) => { reject = no; });
+      const first = u.buy();
+      await jest.advanceTimersByTimeAsync(1);
+      const asks = kit.n!.asked.length;
+      await jest.advanceTimersByTimeAsync(60000);
+      expect(u._state().busy).toBe(false);
+      expect(kit.n!.asked.length).toBeGreaterThan(asks);
+      kit.request = undefined;
+      await u.buy();
+      reject({ code: 'network' });
+      await first;
+      kit.onError!({ code: 'network' });
+      expect(u._state().busy).toBe(true);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('43hu: only the matching refund or a synced empty history ends a reported purchase', async () => {
+    const { u, SKU } = freshUnlock();
+    await u.startUnlock();
+    const p = { productId: SKU, id: 'new' };
+    kit.history = [{ ...p, id: 'old', revocationDateIOS: 1 }];
+    await kit.onPurchase!(p);
+    await u.refresh();
+    expect(u.isUnlimited()).toBe(true);
+    kit.history = [{ ...p, revocationDateIOS: 1 }];
+    await u.refresh();
+    expect(u.isUnlimited()).toBe(false);
+    await kit.onPurchase!(p);
+    expect(u.isUnlimited()).toBe(false);
+    kit.history = [];
+    await kit.onPurchase!(p);
+    kit.restoreThrows = true;
+    await u.restore();
+    expect(u.isUnlimited()).toBe(true);
+    kit.restoreThrows = false;
+    expect(await u.restore()).toBe('none');
+    expect(u.isUnlimited()).toBe(false);
+  });
+
+  it('43hk: abandoning a picker discards both current and late copies and leaves a retry alone', async () => {
+    const { pickerWait } = require('../picker') as typeof import('../picker');
+    const drop = jest.fn();
+    const done = jest.fn();
+    const first = pickerWait(drop, done);
+    first.keep('picked');
+    first.cancel();
+    expect(drop).toHaveBeenCalledWith('picked');
+    const second = pickerWait(drop, done);
+    expect(first.keep('late')).toBe(false);
+    first.finish();
+    expect(drop.mock.calls).toEqual([['picked'], ['late']]);
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(second.keep('retry')).toBe(true);
+    second.finish();
+    expect(done).toHaveBeenCalledTimes(2);
+  });
+
+  it('43hn: successive damaged books each keep their own original', async () => {
+    const store = freshStore();
+    const first = 'first raw copy';
+    mockFiles['plainbill.damaged.json'] = first;
+    const raw = JSON.stringify({ ...store.getState().data, docs: [null] });
+    mockFiles['plainbill.json'] = raw;
+    await store.init();
+    store.editBusiness({ name: 'Changed' });
+    await store.flush();
+    expect(mockFiles['plainbill.damaged.json']).toBe(first);
+    expect(Object.values(mockFiles)).toContain(raw);
+  });
+
+  it('43hs: no export of stand-ins, even after saving and reopening, then warn before all three files', async () => {
+    let store = freshStore();
+    clear(mockSecrets);
+    mockSecretReads = 'ok';
+    mockFiles['plainbill.json'] = JSON.stringify({ ...store.getState().data, docs: [null, null] });
+    await store.init();
+    store.dismissRepaired();
+    await store.flush();
+    jest.resetModules();
+    store = require('../store');
+    await store.init();
+    const send = require('../send') as typeof import('../send');
+    expect((await send.sendBackup()).result).toBe('failed');
+    expect((await send.sendCsv()).result).toBe('failed');
+    const id = store.createDoc('INV');
+    store.editItem(store.getState().data.items[0].id, { description: 'Work', unitCents: 100 });
+    mockConfirm.mockClear().mockResolvedValue(false);
+    expect((await send.sendPdf(id)).result).toBe('closed');
+    expect((await send.sendCsv()).result).toBe('closed');
+    expect((await send.sendBackup()).result).toBe('closed');
+    mockConfirm.mockResolvedValue(true);
+    expect(mockConfirm.mock.calls.map(c => c[1])).toEqual(Array(3).fill(expect.stringMatching(/2 /)));
+    expect(mockShares).toBe(0);
+  });
+});
+
 describe('Unlimited on the phone', () => {
   it('43bq/43bu: a fresh price request hides Buy and a failed request must be retried before buying', async () => {
     const { u } = freshUnlock();
@@ -2269,122 +2405,5 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     const c = require('../unlock-common') as typeof import('../unlock-common');
     expect(c.SITE).toBe('https://xapricatex.github.io/plainbill/');
     expect(c.PRIVACY).toBe('https://xapricatex.github.io/plainbill/privacy.html');
-  });
-});
-
-const mockConfirm = jest.fn(async (_title: string, _message: string) => true);
-jest.mock('../../ui/ask', () => ({ confirm: mockConfirm }));
-
-describe('December rules', () => {
-  it('43hi: approval survives leaving the screen and an empty check until synced Restore', async () => {
-    const { u } = freshUnlock();
-    await u.startUnlock();
-    await u.buy();
-    kit.onError!({ code: 'pending' });
-    u.clearError();
-    await u.refresh();
-    await u.buy();
-    expect(u._state()).toMatchObject({ busy: false, error: expect.stringMatching(/approval/) });
-    expect(kit.calls.filter(([n]) => n === 'requestPurchase')).toHaveLength(1);
-    kit.restoreThrows = true;
-    await u.restore();
-    expect(u._state().error).toMatch(/approval/);
-    kit.restoreThrows = false;
-    expect(await u.restore()).toBe('none');
-    expect(u._state().error).toBeNull();
-  });
-
-  it('43hm: errors and pending never release Restore', async () => {
-    const { u } = freshUnlock();
-    await u.startUnlock();
-    const restore = u.restore();
-    kit.onError!({ code: 'network' });
-    expect(u._state().busy).toBe(true);
-    kit.onError!({ code: 'pending' });
-    expect(u._state().busy).toBe(true);
-    await restore;
-    expect(u._state().busy).toBe(false);
-  });
-
-  it('43hm: timeout checks ownership and a late failure cannot end the retry', async () => {
-    jest.useFakeTimers();
-    try {
-      const { u } = freshUnlock();
-      await u.startUnlock();
-      let reject!: (e: unknown) => void;
-      kit.request = new Promise((_, no) => { reject = no; });
-      const first = u.buy();
-      await jest.advanceTimersByTimeAsync(1);
-      const asks = kit.n!.asked.length;
-      await jest.advanceTimersByTimeAsync(60000);
-      expect(u._state().busy).toBe(false);
-      expect(kit.n!.asked.length).toBeGreaterThan(asks);
-      kit.request = undefined;
-      await u.buy();
-      reject({ code: 'network' });
-      await first;
-      kit.onError!({ code: 'network' });
-      expect(u._state().busy).toBe(true);
-    } finally { jest.useRealTimers(); }
-  });
-
-  it('43hu: only the matching refund or a synced empty history ends a reported purchase', async () => {
-    const { u, SKU } = freshUnlock();
-    await u.startUnlock();
-    const p = { productId: SKU, id: 'new' };
-    kit.history = [{ ...p, id: 'old', revocationDateIOS: 1 }];
-    await kit.onPurchase!(p);
-    await u.refresh();
-    expect(u.isUnlimited()).toBe(true);
-    kit.history = [{ ...p, revocationDateIOS: 1 }];
-    await u.refresh();
-    expect(u.isUnlimited()).toBe(false);
-    await kit.onPurchase!(p);
-    expect(u.isUnlimited()).toBe(false);
-    kit.history = [];
-    await kit.onPurchase!(p);
-    kit.restoreThrows = true;
-    await u.restore();
-    expect(u.isUnlimited()).toBe(true);
-    kit.restoreThrows = false;
-    expect(await u.restore()).toBe('none');
-    expect(u.isUnlimited()).toBe(false);
-  });
-
-  it('43hn: successive damaged books each keep their own original', async () => {
-    const store = freshStore();
-    const first = 'first raw copy';
-    mockFiles['plainbill.damaged.json'] = first;
-    const raw = JSON.stringify({ ...store.getState().data, docs: [null] });
-    mockFiles['plainbill.json'] = raw;
-    await store.init();
-    store.editBusiness({ name: 'Changed' });
-    await store.flush();
-    expect(mockFiles['plainbill.damaged.json']).toBe(first);
-    expect(Object.values(mockFiles)).toContain(raw);
-  });
-
-  it('43hs: no export of stand-ins, even after saving and reopening, then warn before all three files', async () => {
-    let store = freshStore();
-    clear(mockSecrets);
-    mockSecretReads = 'ok';
-    mockFiles['plainbill.json'] = JSON.stringify({ ...store.getState().data, docs: [null, null] });
-    await store.init();
-    store.dismissRepaired();
-    await store.flush();
-    jest.resetModules();
-    store = require('../store');
-    await store.init();
-    const send = require('../send') as typeof import('../send');
-    expect((await send.sendBackup()).result).toBe('failed');
-    expect((await send.sendCsv()).result).toBe('failed');
-    const id = store.createDoc('INV');
-    store.editItem(store.getState().data.items[0].id, { description: 'Work', unitCents: 100 });
-    mockConfirm.mockClear().mockResolvedValue(false);
-    expect((await send.sendPdf(id)).result).toBe('closed');
-    expect((await send.sendCsv()).result).toBe('closed');
-    expect((await send.sendBackup()).result).toBe('closed');
-    expect(mockConfirm.mock.calls.map(c => c[1])).toEqual(Array(3).fill(expect.stringMatching(/2 /)));
-    expect(mockShares).toBe(0);
   });
 });

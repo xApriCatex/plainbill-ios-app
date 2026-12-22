@@ -21,7 +21,7 @@ export default function Unlock() {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { unlimited, price, product, busy, error } = useUnlock();
+  const { unlimited, status, price, product, busy, error } = useUnlock();
   const [restored, setRestored] = useState<RestoreResult | null>(null);
   const limit = useLocalSearchParams<{ limit?: string }>().limit === '1';
   useStore(s => s.month); // re-render when the month turns
@@ -91,7 +91,7 @@ export default function Unlock() {
               ))}
             </View>
             {price ? (
-              <Button label={`Get Unlimited · ${price}`} busy={busy} onPress={buy} />
+              <Button label={`Get Unlimited · ${price}`} busy={busy} disabled={status === 'waiting'} onPress={buy} />
             ) : product === 'failed' ? (
               <Button label="Try price again" kind="secondary" onPress={loadPrice} hint="Asks the App Store for the price again" />
             ) : (

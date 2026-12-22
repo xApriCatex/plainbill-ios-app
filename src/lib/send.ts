@@ -3,18 +3,37 @@
 import { getLocales } from 'expo-localization';
 import { AppState } from 'react-native';
 
+import { confirm } from '../ui/ask';
 import { csv, exportBackup } from './backup';
 import { errorWords } from './error-words';
 import { cacheText, logoBase64, logoDataUri } from './files';
 import { invalidReason } from './invalid';
-import { isoDay } from './model';
+import { blankLine, isoDay } from './model';
 import { fileName, pdfHtml, shareTitle } from './pdf';
 import { pdfFile, shareFile } from './share';
-import { canSend, flush, forgetSend, getState, noteSend, reloadSentIfNeeded, restoreSettled, sentKnown, setStatus } from './store';
+import { canSend, damagedRecords, flush, forgetSend, getState, noteSend, reloadSentIfNeeded, restoreSettled, sentKnown, setStatus } from './store';
 import { isUnlimited } from './unlock';
 
 /** [unsaved]: the file left the phone, but what that changed (the invoice marked sent) could not be saved yet. */
 export type Outcome = { result: 'sent' | 'closed' | 'limit' | 'failed'; message?: string; unsaved?: boolean };
+
+// Ask before rendering or writing anything. A dismissed home notice is not consent.
+async function complete(kind: 'PDF' | 'backup' | 'spreadsheet'): Promise<Outcome | null> {
+  const { data, loadFailed, era } = getState();
+  const count = damagedRecords();
+  if (loadFailed) return { result: 'failed', message: 'Plainbill could not read your saved data, so no file was made.' };
+  if (!count) return null;
+  const figures = data.items.some(i => !i.review && !blankLine(i));
+  const details = data.clients.some(c => c.name || c.email || c.phone || c.address) ||
+    data.business.name || data.business.email || data.business.address || data.business.phone;
+  if (!figures && !(kind === 'backup' && details)) {
+    return { result: 'failed', message: 'Plainbill could not read any records for this file, so nothing was made.' };
+  }
+  const yes = await confirm(`Make the ${kind}?`,
+    `${count} saved record${count === 1 ? ' was' : 's were'} damaged, so this ${kind} may be incomplete.`, 'Continue');
+  if (!yes || era !== getState().era || data !== getState().data) return { result: 'closed' };
+  return null;
+}
 
 /** Said when the PDF went but the phone refused to save the invoice as sent. */
 export const SENT_UNSAVED =
@@ -62,6 +81,10 @@ async function sendOne(docId: number, tappedEra: number): Promise<Outcome> {
   if (red) return { result: 'failed', message: red };
   if (data.items.some(i => i.docId === docId && i.review)) {
     return { result: 'failed', message: 'A line on this document lost its price or quantity in a damaged file. Check the marked lines, then send it.' };
+  }
+  if (damagedRecords() || getState().loadFailed) {
+    const stop = await complete('PDF');
+    if (stop) return stop;
   }
   // Who this send is about, kept to check against when the share sheet closes: the same record (ids are never
   // reused) in the same book (no restore came between), so a late answer can only ever mark this document.
@@ -125,6 +148,8 @@ export async function sendBackup(): Promise<Outcome> {
     if (!sentKnown()) {
       return { result: 'failed', message: 'The phone would not let Plainbill read its count of free invoices, so no backup was made. Unlock the phone and try again.' };
     }
+    const stop = await complete('backup');
+    if (stop) return stop;
     const data = getState().data;
     const logo = await logoBase64(data.business.logo);
     if (data.business.logo && logo === null) {
@@ -144,6 +169,8 @@ export async function sendCsv(): Promise<Outcome> {
   try {
     // Like the PDF and the backup: never hand over a spreadsheet of changes the phone could not save.
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save your latest changes, so no spreadsheet was made. Free up some space and try again.' };
+    const stop = await complete('spreadsheet');
+    if (stop) return stop;
     const name = `Plainbill invoices ${isoDay(getState().today)}.csv`;
     const uri = await cacheText(name, csv(getState().data));
     return { result: (await share(uri, name, 'Plainbill invoices')) ? 'sent' : 'closed' };

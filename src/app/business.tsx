@@ -5,10 +5,11 @@ import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { logoSrc, readPicked } from '@/lib/files';
+import { pickerWait } from '@/lib/picker';
+import { discardPicked, logoSrc, readPicked } from '@/lib/files';
 import { canBillIn, decimalMark, editText, isCurrency, minorUnits, parseRate, plainRate } from '@/lib/money';
 import { FREE_PER_MONTH, sentIn } from '@/lib/sends';
 import { sendBackup, sendCsv } from '@/lib/send';
@@ -42,6 +43,27 @@ export default function BusinessScreen() {
   }
   const [busy, setBusy] = useState<null | 'logo' | 'backup' | 'restore' | 'csv' | 'purchase'>(null);
 
+  const picking = useRef<ReturnType<typeof pickerWait> | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => () => picking.current?.cancel(), []);
+
+  function startPicker(kind: 'logo' | 'restore') {
+    if (busy || picking.current) return null;
+    setBusy(kind);
+    setWaiting(true);
+    const job = pickerWait(discardPicked, () => {
+      picking.current = null;
+      setWaiting(false);
+      setBusy(null);
+    });
+    picking.current = job;
+    return job;
+  }
+
+  const waitNote = waiting && (
+    <Button label="Stop waiting" kind="plain" onPress={() => picking.current?.cancel()} />
+  );
+
   const edit = (change: Parameters<typeof store.editBusiness>[0]) => store.editBusiness(change);
   const logo = logoSrc(b.logo);
   const code = currency.trim().toUpperCase();
@@ -55,27 +77,33 @@ export default function BusinessScreen() {
 
   const pickLogo = async () => {
     const { era, data } = store.getState();
-    setBusy('logo');
+    const job = startPicker('logo');
+    if (!job) return;
     try {
       const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
       if (r.canceled || !r.assets[0]) return;
       const a = r.assets[0];
+      if (!job.keep(a.uri)) return;
       const wide = (a.width ?? 0) >= (a.height ?? 0);
       const out = await manipulateAsync(a.uri, [{ resize: wide ? { width: 600 } : { height: 600 } }], {
         format: SaveFormat.PNG,
         base64: true,
       });
+      if (!job.keep(out.uri)) return;
       if (!out.base64) throw new Error('no picture data');
       const now = store.getState();
       if (now.era !== era || now.data.business.logo !== data.business.logo) return;
       // Rule 43s: the success tap only when the logo is saved; a failed save shows the not-saved banner instead.
-      if (await store.setLogo(out.base64, 'png')) haptic.done();
+      const saved = await store.setLogo(out.base64, 'png', job.active);
+      if (!job.active()) return;
+      if (saved) haptic.done();
       else haptic.no();
     } catch (e) {
+      if (!job.active()) return;
       haptic.no();
       notify('The logo was not added', errorWords(e, 'That picture could not be read. Try another one.'));
     } finally {
-      setBusy(null);
+      job.finish();
     }
   };
 
@@ -90,18 +118,24 @@ export default function BusinessScreen() {
   };
 
   const restoreBackup = async () => {
-    setBusy('restore');
+    const job = startPicker('restore');
+    if (!job) return;
     try {
       const r = await DocumentPicker.getDocumentAsync({ type: ['application/json', 'public.json', 'public.data', '*/*'], copyToCacheDirectory: true });
       if (r.canceled || !r.assets[0]) return;
+      if (!job.keep(r.assets[0].uri)) return;
       let contents;
       try {
-        contents = store.readBackupText(await readPicked(r.assets[0].uri));
+        const text = await readPicked(r.assets[0].uri);
+        if (!job.active()) return;
+        contents = store.readBackupText(text);
       } catch (e) {
+        if (!job.active()) return;
         haptic.no();
         notify('Nothing was restored', errorWords(e));
         return;
       }
+      setWaiting(false);
       const before = store.getState().data;
       const yes = await confirm(
         'Replace what is on this phone?',
@@ -109,7 +143,7 @@ export default function BusinessScreen() {
         'Replace',
         true,
       );
-      if (!yes) return;
+      if (!yes || !job.active()) return;
       if (store.getState().data !== before) {
         notify('Your data changed', 'Try again to review the backup before replacing your current data.');
         return;
@@ -119,11 +153,12 @@ export default function BusinessScreen() {
       haptic.done();
       notify('Backup restored', `Plainbill now holds ${contents.summary}.${contents.note ? ` ${contents.note}` : ''}`);
     } catch (e) {
+      if (!job.active()) return;
       haptic.no();
       const message = errorWords(e);
       notify(message === store.RESTORE_CHANGES_UNSAVED ? 'Changes not saved yet' : 'Nothing was restored', message);
     } finally {
-      setBusy(null);
+      job.finish();
     }
   };
 
@@ -176,9 +211,10 @@ export default function BusinessScreen() {
           <Text style={[styles.body, { color: c.muted }]}>No logo yet. It goes in the top corner of the PDF.</Text>
         )}
         <View style={styles.pair}>
-          <Button label={logo ? 'Change logo' : 'Add logo'} kind="secondary" busy={busy === 'logo'} onPress={pickLogo} style={{ flex: 1 }} />
+          <Button label={logo ? 'Change logo' : 'Add logo'} kind="secondary" busy={busy === 'logo'} disabled={!!busy} onPress={pickLogo} style={{ flex: 1 }} />
           {(logo || b.logo) && <Button label="Remove logo" kind="plain" onPress={() => void store.setLogo(null)} style={{ flex: 1 }} />}
         </View>
+        {busy === 'logo' && waitNote}
       </View>
 
       <Field
@@ -224,6 +260,7 @@ export default function BusinessScreen() {
       </Text>
       <Button label="Back up" kind="secondary" busy={busy === 'backup'} disabled={!!busy && busy !== 'backup'} onPress={() => run('backup')} />
       <Button label="Restore" kind="secondary" busy={busy === 'restore'} disabled={!!busy && busy !== 'restore'} onPress={restoreBackup} />
+      {busy === 'restore' && waitNote}
       <Button label="Export spreadsheet (CSV)" kind="secondary" busy={busy === 'csv'} disabled={!!busy && busy !== 'csv'} onPress={() => run('csv')} />
 
       <Text style={[styles.section, { color: c.text }]}>Plan</Text>
@@ -233,7 +270,7 @@ export default function BusinessScreen() {
           : `Free: ${Math.min(sentThisMonth, FREE_PER_MONTH)} of ${FREE_PER_MONTH} invoices sent this month. ${Est}s are always unlimited.`}
       </Text>
       {!unlimited && <Button label="Get Unlimited" onPress={() => router.push('/unlock')} />}
-      <Button label="Restore purchase" kind="plain" busy={busy === 'purchase'} disabled={buying} onPress={restoreBought} />
+      <Button label="Restore purchase" kind="plain" busy={busy === 'purchase'} disabled={buying || !!busy} onPress={restoreBought} />
 
       <View style={{ marginTop: 10 }}>
         <SaveNote ok="Saved as you type. Plainbill never uploads your details: they go only where you choose to share them." />

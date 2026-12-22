@@ -5,7 +5,7 @@ export const SITE = 'https://xapricatex.github.io/plainbill/';
 export const PRIVACY = `${SITE}privacy.html`;
 
 export type UnlockState = {
-  status: 'checking' | 'free' | 'owned';
+  status: 'checking' | 'free' | 'waiting' | 'owned';
   /** The local price from the App Store. Null until it answers: no price is ever made up. */
   price: string | null;
   /** 'failed' when the App Store could not be reached or did not offer the product. */

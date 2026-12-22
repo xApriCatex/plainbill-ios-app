@@ -114,7 +114,7 @@ function grant(kit: typeof IAP, purchases: IAP.Purchase[], newest = true) {
   zeroOwed = false;
   // An older check that found it leaves a newer one, still out, free to answer.
   if (newest) changes++;
-  set({ status: 'owned', busy: false, error: null });
+  set({ status: 'owned', busy: !!restoring, error: null });
   return remember('1').then(async saved => {
     if (!saved || verdict !== true) return;
     await Promise.all(purchases.map(purchase =>
@@ -124,11 +124,12 @@ function grant(kit: typeof IAP, purchases: IAP.Purchase[], newest = true) {
 }
 
 function notOwned() {
+  reported = null;
   const needsRecord = possiblyOwned;
   verdict = false;
   verdictVersion++;
   possiblyOwned = false;
-  set({ status: 'free' });
+  if (state.status !== 'waiting') set({ status: 'free' });
   // A failed launch read can conceal an owned record, even when the UI already shows Free.
   if (!needsRecord) return;
   // A saved copy still being read at launch is not written over yet: a paid record that turns up late is checked with
@@ -179,22 +180,40 @@ const ASK_TO_BUY = 'Waiting for approval. Unlimited unlocks as soon as the purch
 const counts = (p: { productId: string; revocationDateIOS?: number | null; purchaseState?: string }) =>
   p.productId === SKU && p.revocationDateIOS == null && p.purchaseState !== 'pending';
 
-/** What the screen says about a failed or paused purchase: nothing for a cancel, plain words for Ask to Buy (a
- *  waiting state that counts as a change, rule 43cc), the store's own words otherwise. */
-function failure(kit: typeof IAP, e: { code?: string; message?: string } | undefined): string | null {
-  if (e?.code === kit.ErrorCode.UserCancelled) return null;
-  if (e?.code === kit.ErrorCode.DeferredPayment || e?.code === kit.ErrorCode.Pending) {
-    changes++;
-    return ASK_TO_BUY;
-  }
-  return purchaseWords(e, NO_STORE, BUY_FAILED);
+function waiting() {
+  if (isUnlimited()) return;
+  changes++;
+  set({ status: 'waiting', busy: !!restoring, error: ASK_TO_BUY });
 }
 
-/** The active purchases for Unlimited, or null when StoreKit could not answer. */
-async function owns(): Promise<IAP.Purchase[] | null> {
+function failure(kit: typeof IAP, e: { code?: string; message?: string } | undefined, run: number) {
+  if (e?.code === kit.ErrorCode.DeferredPayment || e?.code === kit.ErrorCode.Pending) return waiting();
+  if (run !== buyRun || restoring || !state.busy || isUnlimited()) return;
+  set({ busy: false, error: e?.code === kit.ErrorCode.UserCancelled ? null : purchaseWords(e, NO_STORE, BUY_FAILED) });
+}
+
+// An update can reach us before the active list catches up. Only the same transaction's
+// revocation, or its absence after a successful account sync, can disprove it.
+let reported: IAP.Purchase | null = null;
+async function takenBack(p: IAP.Purchase, synced: boolean) {
+  if (!iap) return false;
+  try {
+    const all = await soon(iap.getAvailablePurchases({ onlyIncludeActiveItemsIOS: false }), null);
+    if (!all || all.some(counts)) return false;
+    const mine = all.find(t => t.productId === SKU && t.id === p.id);
+    return mine ? mine.revocationDateIOS != null : synced;
+  } catch {
+    return false;
+  }
+}
+
+async function owns(synced = false): Promise<IAP.Purchase[] | null> {
   if (!iap) return null;
   try {
-    return (await iap.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true })).filter(counts);
+    const list = (await iap.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true })).filter(counts);
+    const mine = reported;
+    if (list.length || !mine) return list;
+    return await takenBack(mine, synced) ? [] : [mine];
   } catch {
     return null;
   }
@@ -205,7 +224,25 @@ async function owns(): Promise<IAP.Purchase[] | null> {
 // by a check that merely started. When a newer "not owned" did land, the store is asked again (rule 43dq).
 let changes = 0;
 let appEpoch = 0;
-let sheetVersion: number | null = null;
+let buyRun = 0;
+let openBuys = 0;
+let crossed = false;
+let gaveUp = false;
+let sheetRun = 0;
+export const BUY_MS = 60_000;
+let buyTimer: ReturnType<typeof setTimeout> | undefined;
+
+function armBuyTimer() {
+  clearTimeout(buyTimer);
+  buyTimer = setTimeout(() => {
+    if (!state.busy || restoring || AppState.currentState !== 'active') return;
+    buyRun++;
+    gaveUp = true;
+    set({ busy: false });
+    void refresh();
+  }, BUY_MS);
+  (buyTimer as { unref?: () => void }).unref?.();
+}
 
 /** False when the store could not answer. */
 async function checkAgain(kit: typeof IAP): Promise<boolean> {
@@ -249,17 +286,27 @@ function listen(kit: typeof IAP): boolean {
   let bought: { remove(): void } | undefined;
   try {
     bought = kit.purchaseUpdatedListener(async p => {
-      if (!counts(p)) return;
-      const shown = sheetVersion;
-      sheetVersion = null;
-      if (shown !== null && shown !== verdictVersion && verdict === false) {
-        set({ busy: false });
-        // A store that cannot be asked again leaves Apple's own purchase standing: a payer is never left locked.
-        if (await checkAgain(kit)) return;
+      if (p.productId !== SKU) return;
+      if (p.purchaseState === 'pending') return waiting();
+      if (!counts(p)) {
+        if (reported?.id === p.id) reported = null;
+        return refresh();
       }
-      await grant(kit, [p]);
+      reported = p;
+      const saved = grant(kit, [p]);
+      const version = verdictVersion;
+      const gone = await takenBack(p, false);
+      if (gone && version === verdictVersion && reported === p) {
+        changes++;
+        await notOwned();
+      }
+      await saved;
     });
-    kit.purchaseErrorListener(e => set({ busy: false, error: failure(kit, e) }));
+    kit.purchaseErrorListener(e => {
+      // Untagged failures become ambiguous once two requests overlap.
+      if (e.code === kit.ErrorCode.DeferredPayment || e.code === kit.ErrorCode.Pending) return waiting();
+      if (!crossed && sheetRun === buyRun && sheetRun) failure(kit, e, sheetRun);
+    });
   } catch {
     try {
       bought?.remove();
@@ -270,6 +317,7 @@ function listen(kit: typeof IAP): boolean {
   AppState.addEventListener('change', s => {
     appEpoch++;
     if (s !== 'active') return;
+    if (state.busy && !restoring) armBuyTimer();
     void refresh();
     // The price is asked again on every return too, so a price Apple changed meanwhile is the one shown.
     void loadPrice();
@@ -289,11 +337,12 @@ function connect(): Promise<boolean> {
         return false;
       }
     })();
-    connecting = attempt;
+    connecting = soon(attempt, false);
+    const active = connecting;
     // A failed connection is not remembered: the next tap tries again. Forgotten only once it is stored, since a
     // failure with nothing to wait for finishes before the line above runs.
-    void attempt.then(ok => {
-      if (!ok && connecting === attempt) connecting = null;
+    void active.then(ok => {
+      if (!ok && connecting === active) connecting = null;
     });
   }
   return connecting;
@@ -397,7 +446,7 @@ export async function loadPrice() {
 }
 
 export async function buy() {
-  if (state.busy || isUnlimited()) return;
+  if (state.busy || isUnlimited() || state.status === 'waiting') return;
   if (state.product === 'failed') {
     set({ error: null });
     await loadPrice();
@@ -407,31 +456,38 @@ export async function buy() {
   if (state.product !== 'ready') return;
   const ask = priceAsks;
   const foreground = appEpoch;
+  const run = ++buyRun;
+  armBuyTimer();
   set({ busy: true, error: null });
   if (!(await connect()) || !iap) {
-    set({ busy: false, error: NO_STORE });
+    if (run === buyRun && state.busy) set({ busy: false, error: NO_STORE });
     return;
   }
+  if (run !== buyRun || !state.busy) return;
   // Rule 43l: asked again at the moment of buying. An account that already owns it is unlocked, never charged
   // twice, and a person who has left the app gets no purchase sheet in the background.
   const seen = ++changes;
   const before = verdictVersion;
   const found = await owns();
+  if (run !== buyRun || !state.busy) return;
   if (found?.length) {
     await settle(iap, found, seen, before);
-    set({ busy: false });
+    if (run === buyRun) set({ busy: false });
     return;
   }
   if (seen !== changes || ask !== priceAsks || isUnlimited() || AppState.currentState !== 'active' || foreground !== appEpoch) {
     set({ busy: false });
     return;
   }
-  sheetVersion = verdictVersion;
+  sheetRun = run;
+  crossed = gaveUp || openBuys > 0;
+  openBuys++;
   try {
     await iap.requestPurchase({ request: { apple: { sku: SKU } }, type: 'in-app' });
   } catch (e) {
-    // Usually also reported by purchaseErrorListener; handled here too so a failure is never silent.
-    if (state.status !== 'owned') set({ busy: false, error: failure(iap, e as { code?: string; message?: string }) });
+    failure(iap, e as { code?: string; message?: string }, run);
+  } finally {
+    openBuys--;
   }
 }
 
@@ -439,39 +495,45 @@ export async function buy() {
 let restoring: Promise<RestoreResult> | null = null;
 export function restore(): Promise<RestoreResult> {
   // A second tap while the first is still asking Apple gets the same answer, never a false "none found".
-  if (!restoring) restoring = doRestore().finally(() => (restoring = null));
+  if (!restoring) {
+    buyRun++;
+    restoring = doRestore().finally(() => {
+      restoring = null;
+      set({ busy: false });
+    });
+  }
   return restoring;
 }
 
 async function doRestore(): Promise<RestoreResult> {
-  set({ busy: true, error: null });
+  set({ busy: true, error: state.status === 'waiting' ? ASK_TO_BUY : null });
+  ++changes;
+  if (!(await connect()) || !iap) return 'failed';
+  let synced = true;
   try {
-    ++changes;
-    if (!(await connect()) || !iap) return 'failed';
-    let synced = true;
-    try {
-      await iap.restorePurchases();
-    } catch {
-      synced = false;
-    }
-    const seen = ++changes;
-    const before = verdictVersion;
-    const found = await owns();
-    if (found?.length) {
-      await settle(iap, found, seen, before);
-      return isUnlimited() ? 'restored' : 'failed';
-    }
-    if (seen !== changes) {
-      if (found && isUnlimited()) await checkAgain(iap);
-      return isUnlimited() ? 'restored' : 'failed';
-    }
-    if (found) await notOwned();
-    return isUnlimited() ? 'restored' : found && synced ? 'none' : 'failed';
-  } finally {
-    set({ busy: false });
+    synced = await soon(iap.restorePurchases().then(() => true), false, 60_000);
+  } catch {
+    synced = false;
   }
+  const seen = ++changes;
+  const before = verdictVersion;
+  const found = await soon(owns(synced), null, 10_000);
+  if (found?.length) {
+    await settle(iap, found, seen, before);
+    return isUnlimited() ? 'restored' : 'failed';
+  }
+  if (synced && found && state.status === 'waiting') {
+    set({ status: 'free', error: null });
+    if (seen !== changes) return 'none';
+  }
+  if (seen !== changes) {
+    if (found && isUnlimited()) await checkAgain(iap);
+    return isUnlimited() ? 'restored' : 'failed';
+  }
+  if (found) await notOwned();
+  return isUnlimited() ? 'restored' : found && synced ? 'none' : 'failed';
 }
 
 export function clearError() {
-  set({ error: null });
+  if (state.status !== 'waiting') set({ error: null });
 }

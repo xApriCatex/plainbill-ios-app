@@ -40,3 +40,7 @@ export async function renameInCache(uri: string, _fileName: string): Promise<str
 export async function readPicked(uri: string): Promise<string> {
   return await (await fetch(uri)).text();
 }
+
+export function discardPicked(uri: string) {
+  if (uri.startsWith('blob:')) URL.revokeObjectURL(uri);
+}

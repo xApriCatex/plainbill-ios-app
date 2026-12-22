@@ -40,6 +40,25 @@ export type State = {
 const DATA_FILE = 'plainbill.json';
 const SENT_KEY = 'sent';
 
+// Separate from the dismissible home notice and the book/backup formats. A normal
+// save of the repaired book must not erase the warning on the next launch.
+const DAMAGE = 'plainbill.repairs';
+let affected = 0;
+let recorded = 0;
+export function damagedRecords() {
+  return affected + state.data.items.filter(i => i.review).length;
+}
+
+// Keep the legacy first slot. Numbered originals are included in readAside's logo sweep.
+async function keepOriginal(raw: string) {
+  for (let n = 0; ; n++) {
+    const name = n ? `${DATA_FILE}.records.damaged-${n}` : DAMAGED_COPY;
+    const copy = await readText(name);
+    if (copy === raw) return;
+    if (copy === null) return writeText(name, raw);
+  }
+}
+
 function localCurrency(): string {
   try {
     const c = getLocales()[0]?.currencyCode;
@@ -159,6 +178,10 @@ function saveNow(): Promise<void> {
         // The counted free sends ride along in the book's own file as a second copy of the keychain list, so a
         // keychain that refuses a write never loses them at the next start (counts only ever grow: both are merged).
         const { data, sent } = state;
+        if (recorded !== affected) {
+          await writeText(DAMAGE, String(affected));
+          recorded = affected;
+        }
         await writeBook(data, sent);
         if (noted && sent.includes(noted.key)) noted = null;
         if (!pending) saved();
@@ -268,9 +291,15 @@ async function loadBook() {
         failedData = r.data;
         set({ data: r.data, repaired: fixed, loadFailed: true });
       }
-      await writeText(DAMAGED_COPY, raw);
+      await keepOriginal(raw);
     }
+    const previous = await readText(DAMAGE);
     if (!current()) return;
+    recorded = Number(previous);
+    if (!Number.isSafeInteger(recorded) || recorded < 0) throw new Error('Invalid repair count');
+    // Lines marked for review carry their own warning until the missing values are entered.
+    const marked = r.data.items.filter(i => i.review).length;
+    affected = Math.max(recorded, fixed - marked);
     openBook(r.data, sends.merge(state.sent, fileSent), fixed);
     if (older) set({ olderCopy: true });
     if (damaged) void saveNow();
@@ -467,11 +496,11 @@ export function editBusiness(change: Partial<Omit<Data['business'], 'logo' | 'la
 
 /** Saves the new logo file, swaps it in and saves; the old file is removed only once that save is on the phone. */
 /** True once the new logo is saved on the phone; false when the save failed (the banner says so and it is retried). */
-export async function setLogo(base64: string | null, ext = 'png'): Promise<boolean> {
+export async function setLogo(base64: string | null, ext = 'png', current = () => true): Promise<boolean> {
   const era = state.era;
   const previous = state.data.business.logo;
   const name = base64 ? await saveLogo(base64, ext) : null;
-  if (state.era !== era || state.data.business.logo !== previous) {
+  if (!current() || state.era !== era || state.data.business.logo !== previous) {
     if (name && name !== state.data.business.logo) {
       obsoleteLogos.add(name);
       retryLogoCleanup();
@@ -675,6 +704,15 @@ async function restoreBook(c: Contents): Promise<void> {
   timer = null;
   clearOlderCopy?.(DATA_FILE);
   set({ data: { ...data, business }, sent: merged, loadFailed: false, repaired: 0, olderCopy: false, era: era + 1 });
+  affected = 0;
+  if (recorded) {
+    try {
+      await within(writeText(DAMAGE, '0'));
+      recorded = 0;
+    } catch {
+      // A later save retries the clear. Until then a restart errs on the side of warning.
+    }
+  }
   if (business !== data.business || merged.length !== sent.length || merged.some((k, n) => k !== sent[n])) await saveNow();
   else saved();
   if (sentUnsaved || changedCount) {

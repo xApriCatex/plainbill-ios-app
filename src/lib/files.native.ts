@@ -107,3 +107,14 @@ function shareFolder(now = Date.now()): Directory {
 export async function readPicked(uri: string): Promise<string> {
   return await new File(uri).text();
 }
+
+// Never delete the original in Files or Photos, only a copy in our own cache.
+export function discardPicked(uri: string) {
+  try {
+    const file = new File(uri);
+    const cache = Paths.cache.uri.replace(/\/$/, '') + '/';
+    if (file.uri.startsWith(cache) && file.exists) file.delete();
+  } catch {
+    // The system can reclaim cache files that are still in use.
+  }
+}

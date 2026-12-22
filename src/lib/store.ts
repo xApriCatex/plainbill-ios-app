@@ -302,7 +302,7 @@ async function loadBook() {
       if (unarchived === raw) unarchived = null;
     }
     // This small note only counts. One that can't be read never keeps a readable book shut: it is counted as one.
-    const previous = await readText(DAMAGE).catch(e => { console.warn('repair count', e); return null; });
+    const previous = await within(readText(DAMAGE), 3000).catch(e => { console.warn('repair count', e); return 'unread'; });
     if (!current()) return;
     // Store the archive slot with its count. If the book write failed after the
     // count landed, reopening the same damaged original must not count it twice.

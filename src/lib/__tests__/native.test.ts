@@ -735,6 +735,7 @@ describe('December rules', () => {
     await store.init();
     expect(store.getState().loadFailed).toBe(false);
     expect(store.damagedRecords()).toBe(1);
+    expect(mockFiles['plainbill.repairs']).toBe('0:'); // left as it is until there is something true to write
   });
 
   it('43hn: successive damaged books each keep their own original', async () => {

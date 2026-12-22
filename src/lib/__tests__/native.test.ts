@@ -728,6 +728,15 @@ describe('December rules', () => {
     expect(store.damagedRecords()).toBe(2);
   });
 
+  it('43hn: a damaged repair count never keeps a readable book shut, and is still counted', async () => {
+    const store = freshStore();
+    mockFiles['plainbill.json'] = JSON.stringify(store.getState().data);
+    mockFiles['plainbill.repairs'] = '0:';
+    await store.init();
+    expect(store.getState().loadFailed).toBe(false);
+    expect(store.damagedRecords()).toBe(1);
+  });
+
   it('43hn: successive damaged books each keep their own original', async () => {
     const store = freshStore();
     const first = 'first raw copy';

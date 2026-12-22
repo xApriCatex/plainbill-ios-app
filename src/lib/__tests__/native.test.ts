@@ -667,6 +667,20 @@ describe('December rules', () => {
     expect(u.isUnlimited()).toBe(false);
   });
 
+  it('43hu: a notice received during sync beats that Restore and a refund notice ends protection', async () => {
+    const { u, SKU } = freshUnlock();
+    await u.startUnlock();
+    const p = { productId: SKU, id: 'fresh' };
+    const restore = u.restore();
+    await kit.onPurchase!(p);
+    expect(await restore).toBe('restored');
+    expect(u.isUnlimited()).toBe(true);
+    kit.history = [p];
+    const refund = { ...p, revocationDateIOS: 2 };
+    await kit.onPurchase!(refund);
+    expect(u.isUnlimited()).toBe(false);
+  });
+
   it('43hk: abandoning a picker discards both current and late copies and leaves a retry alone', async () => {
     const { pickerWait } = require('../picker') as typeof import('../picker');
     const drop = jest.fn();
@@ -705,14 +719,16 @@ describe('December rules', () => {
     mockFiles['plainbill.json'] = JSON.stringify({ ...store.getState().data, docs: [null, null] });
     await store.init();
     store.dismissRepaired();
+    store.createDoc('INV'); // an untouched draft cannot make the missing figures complete
     await store.flush();
+    expect(JSON.parse(mockFiles['plainbill.json']).docs).toHaveLength(1);
     jest.resetModules();
     store = require('../store');
     await store.init();
     const send = require('../send') as typeof import('../send');
     expect((await send.sendBackup()).result).toBe('failed');
     expect((await send.sendCsv()).result).toBe('failed');
-    const id = store.createDoc('INV');
+    const id = store.getState().data.docs[0].id;
     store.editItem(store.getState().data.items[0].id, { description: 'Work', unitCents: 100 });
     mockConfirm.mockClear().mockResolvedValue(false);
     expect((await send.sendPdf(id)).result).toBe('closed');

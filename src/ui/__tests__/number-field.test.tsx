@@ -24,6 +24,7 @@ it('a suggested price replaces a wrong entry and clears its error', async () => 
   const bads: boolean[] = [];
   const view = await render(<Price value={0} bads={bads} />);
   const input = screen.getByLabelText('Price');
+  expect(input.props.placeholder).toBe('0 if blank');
   await act(async () => {
     fireEvent(input, 'focus');
     fireEvent.changeText(input, '1.234');
@@ -50,6 +51,7 @@ it('emptying a marked price box does not hand on a zero nobody typed', async () 
     fireEvent.changeText(input, 'x');
     fireEvent.changeText(input, '');
   });
+  expect(input.props.placeholder).toBe('Enter a value');
   expect(got).toEqual([]);
   await act(async () => {
     fireEvent.changeText(input, '0');

@@ -512,6 +512,8 @@ type Kit = {
   products?: 'throws' | { id: string; displayPrice: string }[];
   /** Products the account owns (default: Unlimited when owned is true). */
   ownedIds?: string[];
+  history?: { productId: string; id: string; revocationDateIOS?: number }[];
+  request?: Promise<void>;
   n?: { init: number; asked: unknown[]; fetch: number };
   restoreThrows: boolean;
   onPurchase?: (p: { productId: string }) => void;
@@ -534,6 +536,7 @@ jest.mock('expo-iap', () => ({
   },
   getAvailablePurchases: (a: unknown) => {
     kit.n?.asked.push(a);
+    if (!(a as { onlyIncludeActiveItemsIOS: boolean }).onlyIncludeActiveItemsIOS) return Promise.resolve(kit.history ?? []);
     if (kit.ownedIds) return Promise.resolve(kit.ownedIds.map(productId => ({ productId })));
     if (kit.owned === 'throws') return Promise.reject(new Error('no store'));
     if (kit.owned === 'hang') return new Promise(r => (kit.release = found => r(found ?? [])));
@@ -553,6 +556,7 @@ jest.mock('expo-iap', () => ({
   },
   requestPurchase: async (a: unknown) => {
     kit.calls.push(['requestPurchase', a]);
+    if (kit.request) return kit.request;
     if (kit.buyThrows) throw kit.buyThrows;
   },
   purchaseUpdatedListener: (f: Kit['onPurchase']) => {
@@ -576,7 +580,7 @@ function freshUnlock(cached: string | null = null) {
   if (cached !== null) mockSecrets.unlimited = cached;
   Object.assign(kit, {
     owned: false, connects: true, restoreThrows: false, onPurchase: undefined, onError: undefined, calls: [],
-    buyThrows: undefined, products: undefined, ownedIds: undefined, n: { init: 0, asked: [], fetch: 0 },
+    history: undefined, request: undefined, buyThrows: undefined, products: undefined, ownedIds: undefined, n: { init: 0, asked: [], fetch: 0 },
     errorListenerThrows: false, purchaseListeners: 0,
   });
   const SKU = require('../unlock-common').SKU as string;
@@ -732,7 +736,7 @@ describe('Unlimited on the phone', () => {
     expect(kit.calls.some(([name]) => name === 'finishTransaction')).toBe(true);
   });
 
-  it('43dq: a late purchase sheet answer that disagrees with a newer check is verified again', async () => {
+  it('43hu: a late purchase counts despite an empty list and is checked against history', async () => {
     const { u, SKU } = freshUnlock();
     await u.startUnlock();
     await u.buy();
@@ -742,8 +746,9 @@ describe('Unlimited on the phone', () => {
     const asked = kit.n!.asked.length;
     await kit.onPurchase?.({ productId: SKU });
     expect(kit.n!.asked).toHaveLength(asked + 1);
-    expect(u.isUnlimited()).toBe(false);
-    expect(kit.calls.some(([name]) => name === 'finishTransaction')).toBe(false);
+    expect(kit.n!.asked[asked]).toEqual({ onlyIncludeActiveItemsIOS: false });
+    expect(u.isUnlimited()).toBe(true);
+    expect(kit.calls.some(([name]) => name === 'finishTransaction')).toBe(true);
   });
 
   it('uses the right product id', () => {
@@ -2264,5 +2269,122 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     const c = require('../unlock-common') as typeof import('../unlock-common');
     expect(c.SITE).toBe('https://xapricatex.github.io/plainbill/');
     expect(c.PRIVACY).toBe('https://xapricatex.github.io/plainbill/privacy.html');
+  });
+});
+
+const mockConfirm = jest.fn(async (_title: string, _message: string) => true);
+jest.mock('../../ui/ask', () => ({ confirm: mockConfirm }));
+
+describe('December rules', () => {
+  it('43hi: approval survives leaving the screen and an empty check until synced Restore', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    await u.buy();
+    kit.onError!({ code: 'pending' });
+    u.clearError();
+    await u.refresh();
+    await u.buy();
+    expect(u._state()).toMatchObject({ busy: false, error: expect.stringMatching(/approval/) });
+    expect(kit.calls.filter(([n]) => n === 'requestPurchase')).toHaveLength(1);
+    kit.restoreThrows = true;
+    await u.restore();
+    expect(u._state().error).toMatch(/approval/);
+    kit.restoreThrows = false;
+    expect(await u.restore()).toBe('none');
+    expect(u._state().error).toBeNull();
+  });
+
+  it('43hm: errors and pending never release Restore', async () => {
+    const { u } = freshUnlock();
+    await u.startUnlock();
+    const restore = u.restore();
+    kit.onError!({ code: 'network' });
+    expect(u._state().busy).toBe(true);
+    kit.onError!({ code: 'pending' });
+    expect(u._state().busy).toBe(true);
+    await restore;
+    expect(u._state().busy).toBe(false);
+  });
+
+  it('43hm: timeout checks ownership and a late failure cannot end the retry', async () => {
+    jest.useFakeTimers();
+    try {
+      const { u } = freshUnlock();
+      await u.startUnlock();
+      let reject!: (e: unknown) => void;
+      kit.request = new Promise((_, no) => { reject = no; });
+      const first = u.buy();
+      await jest.advanceTimersByTimeAsync(1);
+      const asks = kit.n!.asked.length;
+      await jest.advanceTimersByTimeAsync(60000);
+      expect(u._state().busy).toBe(false);
+      expect(kit.n!.asked.length).toBeGreaterThan(asks);
+      kit.request = undefined;
+      await u.buy();
+      reject({ code: 'network' });
+      await first;
+      kit.onError!({ code: 'network' });
+      expect(u._state().busy).toBe(true);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('43hu: only the matching refund or a synced empty history ends a reported purchase', async () => {
+    const { u, SKU } = freshUnlock();
+    await u.startUnlock();
+    const p = { productId: SKU, id: 'new' };
+    kit.history = [{ ...p, id: 'old', revocationDateIOS: 1 }];
+    await kit.onPurchase!(p);
+    await u.refresh();
+    expect(u.isUnlimited()).toBe(true);
+    kit.history = [{ ...p, revocationDateIOS: 1 }];
+    await u.refresh();
+    expect(u.isUnlimited()).toBe(false);
+    await kit.onPurchase!(p);
+    expect(u.isUnlimited()).toBe(false);
+    kit.history = [];
+    await kit.onPurchase!(p);
+    kit.restoreThrows = true;
+    await u.restore();
+    expect(u.isUnlimited()).toBe(true);
+    kit.restoreThrows = false;
+    expect(await u.restore()).toBe('none');
+    expect(u.isUnlimited()).toBe(false);
+  });
+
+  it('43hn: successive damaged books each keep their own original', async () => {
+    const store = freshStore();
+    const first = 'first raw copy';
+    mockFiles['plainbill.damaged.json'] = first;
+    const raw = JSON.stringify({ ...store.getState().data, docs: [null] });
+    mockFiles['plainbill.json'] = raw;
+    await store.init();
+    store.editBusiness({ name: 'Changed' });
+    await store.flush();
+    expect(mockFiles['plainbill.damaged.json']).toBe(first);
+    expect(Object.values(mockFiles)).toContain(raw);
+  });
+
+  it('43hs: no export of stand-ins, even after saving and reopening, then warn before all three files', async () => {
+    let store = freshStore();
+    clear(mockSecrets);
+    mockSecretReads = 'ok';
+    mockFiles['plainbill.json'] = JSON.stringify({ ...store.getState().data, docs: [null, null] });
+    await store.init();
+    store.dismissRepaired();
+    await store.flush();
+    jest.resetModules();
+    store = require('../store');
+    await store.init();
+    const send = require('../send') as typeof import('../send');
+    expect((await send.sendBackup()).result).toBe('failed');
+    expect((await send.sendCsv()).result).toBe('failed');
+    const id = store.createDoc('INV');
+    store.editItem(store.getState().data.items[0].id, { description: 'Work', unitCents: 100 });
+    mockConfirm.mockClear().mockResolvedValue(false);
+    expect((await send.sendPdf(id)).result).toBe('closed');
+    expect((await send.sendCsv()).result).toBe('closed');
+    expect((await send.sendBackup()).result).toBe('closed');
+    expect(mockConfirm.mock.calls.map(c => c[1])).toEqual(Array(3).fill(expect.stringMatching(/2 /)));
+    expect(mockShares).toBe(0);
   });
 });

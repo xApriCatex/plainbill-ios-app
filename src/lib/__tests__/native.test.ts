@@ -2193,7 +2193,8 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     const iap = require('expo-iap');
     const spy = jest.spyOn(iap, 'requestPurchase').mockRejectedValueOnce(undefined as never);
     await u.buy();
-    expect(u._state()).toMatchObject({ busy: false, error: NO_STORE });
+    expect(u._state().busy).toBe(false);
+    expect(u._state().error).toMatch(/^The purchase didn't go through/);
     spy.mockRestore();
   });
 

@@ -3,6 +3,7 @@
 import { format, lineTotal, plainMilli, plainRate } from './money';
 import { blankLine, docTotals, itemsOf, roundingOf, shownClient, showDay, type Data, type Doc } from './model';
 import { Est, Tax, TaxId } from './words';
+import { AppError } from './error-words';
 
 export const PAGE = { width: 595, height: 842 }; // A4 in points
 
@@ -33,7 +34,7 @@ export function fileName(doc: Doc, businessName: string): string {
 /** [logoUri] is a data: URI (iOS print cannot read local files from HTML). */
 export function pdfHtml(data: Data, docId: number, logoUri: string | null, locale?: string): string {
   const doc = data.docs.find(d => d.id === docId);
-  if (!doc) throw new Error('This document is gone.');
+  if (!doc) throw new AppError('This document is gone.');
   const b = data.business;
   const money = (c: bigint | number) => format(c, doc.currency, locale);
   const lines = itemsOf(data.items, doc.id).filter(i => !blankLine(i));

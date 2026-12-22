@@ -1,9 +1,10 @@
 // Browser preview only: localStorage stands in for the file and the keychain.
 // Storage that cannot be reached is a failed read or write, never "no file yet" (APP-CHECKLIST rule 41a): the store
 // then keeps saving off instead of writing a fresh book over records it simply could not see.
+import { AppError } from './error-words';
 function ls(): Storage {
   // Throws when the browser blocks storage (private mode, blocked site data); undefined outside a browser.
-  if (typeof localStorage === 'undefined') throw new Error('No storage in this browser.');
+  if (typeof localStorage === 'undefined') throw new AppError('No storage in this browser.');
   return localStorage;
 }
 

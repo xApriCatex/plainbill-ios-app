@@ -11,6 +11,7 @@ import { canBillIn } from './money';
 import * as ops from './ops';
 import * as sends from './sends';
 import { clearOlderCopy, readAside, readSecret, readText, tookOlderCopy, writeSecret, writeText } from './storage';
+import { AppError } from './error-words';
 
 export type State = {
   ready: boolean;
@@ -605,7 +606,7 @@ let restoreWait: Promise<void> | null = null;
 export const restoreSettled = (): Promise<void> => restoreWait ?? Promise.resolve();
 
 export function restore(c: Contents): Promise<void> {
-  if (restoreWait) return Promise.reject(new Error('A backup is already being restored.'));
+  if (restoreWait) return Promise.reject(new AppError('A backup is already being restored.'));
   const run = restoreBook(c);
   const wait = run.then(
     () => undefined,
@@ -633,7 +634,7 @@ async function restoreBook(c: Contents): Promise<void> {
     obsoleteLogos.add(logo);
     retryLogoCleanup();
   };
-  const stale = () => new Error('Your data changed while the backup was preparing. Review it and try again.');
+  const stale = () => new AppError('Your data changed while the backup was preparing. Review it and try again.');
   if (state.data !== requested || state.era !== era) {
     discardLogo();
     throw stale();
@@ -650,7 +651,7 @@ async function restoreBook(c: Contents): Promise<void> {
   } catch {
     if (!hadOwed && state.data === requested) saved();
     discardLogo();
-    throw new Error('The phone could not save the restored data. Free up some space and try again.');
+    throw new AppError('The phone could not save the restored data. Free up some space and try again.');
   } finally {
     restoringWrite = null;
   }
@@ -659,7 +660,7 @@ async function restoreBook(c: Contents): Promise<void> {
     // The backup reached the phone but the changes made meanwhile could not be written back over it yet: say so
     // plainly, never that nothing was restored; the save warning stays up and keeps trying (Codex 1.0.3 read). Its
     // logo stays until then, as the file on the phone still names it.
-    if (state.saveFailed) throw new Error(RESTORE_CHANGES_UNSAVED);
+    if (state.saveFailed) throw new AppError(RESTORE_CHANGES_UNSAVED);
     discardLogo();
     throw stale();
   }

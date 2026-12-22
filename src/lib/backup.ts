@@ -19,6 +19,7 @@ import {
 import { repairData } from './repair';
 import { parseSent } from './sends';
 import { Est, est, Tax } from './words';
+import { AppError } from './error-words';
 
 const APP = 'plainbill';
 const VERSION = 1;
@@ -247,23 +248,23 @@ export function looksLikePicture(b64: string): boolean {
  *  Throws an Error whose message can be shown as it is. */
 /** [currency]: the phone's own, used for new work when the backup's default is one Plainbill cannot bill in. */
 export function readBackup(text: string, currency = 'USD'): Contents {
-  if (!text.trim()) throw new Error(EMPTY);
+  if (!text.trim()) throw new AppError(EMPTY);
   let o: unknown;
   try {
     o = JSON.parse(text);
   } catch {
     // The start of a real backup that does not read to the end was cut off in copying, not some other file.
-    if (/^\s*\{/.test(text) && /"app"\s*:\s*"plainbill"/.test(text.slice(0, 400))) throw new Error(CUT_OFF);
-    throw new Error(NOT_BACKUP);
+    if (/^\s*\{/.test(text) && /"app"\s*:\s*"plainbill"/.test(text.slice(0, 400))) throw new AppError(CUT_OFF);
+    throw new AppError(NOT_BACKUP);
   }
-  if (!isObj(o) || o.app !== APP) throw new Error(NOT_BACKUP);
-  if (typeof o.version !== 'number' || o.version < 1) throw new Error(NOT_BACKUP);
-  if (o.version > VERSION) throw new Error(NEWER);
+  if (!isObj(o) || o.app !== APP) throw new AppError(NOT_BACKUP);
+  if (typeof o.version !== 'number' || o.version < 1) throw new AppError(NOT_BACKUP);
+  if (o.version > VERSION) throw new AppError(NEWER);
   try {
     return parse(o, currency);
   } catch (e) {
-    if (e instanceof Damaged) throw new Error(e.message); // raw-ok: Damaged holds our own sentence
-    throw new Error('This backup file is damaged.');
+    if (e instanceof Damaged) throw new AppError(e.message); // raw-ok: Damaged holds our own sentence
+    throw new AppError('This backup file is damaged.');
   }
 }
 

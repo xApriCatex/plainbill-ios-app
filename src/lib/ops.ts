@@ -17,6 +17,7 @@ import {
   type Status,
 } from './model';
 import { canBillIn } from './money';
+import { AppError } from './error-words';
 
 /** 42s: a due date [days] after [issue], kept inside the dates the file loader reads back (never past 31 Dec 2200). */
 export const dueFrom = (issue: number, days: number) => Math.min(MAX_DAY, issue + days);
@@ -70,7 +71,7 @@ function copyItems(items: readonly Item[], fromDoc: number, toDoc: number, first
 /** Throws when no number is left: callers check numbersLeft first (store.createDoc does). */
 export function newDoc(data: Data, kind: Kind, today: number, now = Date.now()): { data: Data; id: number } {
   const c = claim(data, kind);
-  if (!c) throw new Error(NUMBERS_FULL);
+  if (!c) throw new AppError(NUMBERS_FULL);
   const b = c.data.business;
   const id = topId(data) + 1;
   const doc: Doc = {

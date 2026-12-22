@@ -791,7 +791,7 @@ describe('Unlimited on the phone', () => {
     await u.buy();
     kit.onError!({ code: 'network', message: 'Network down' });
     // The error lands on the state the screen reads.
-    expect(u._state().error).toBe('Network down');
+    expect(u._state().error).toMatch(/^Couldn't reach the App Store/); // 43ht: never Apple's own text
     u.clearError();
     await u.buy();
     kit.onPurchase!({ productId: 'app.plainbill.unlimited' });
@@ -2174,7 +2174,7 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     expect(buys()).toBe(1);
   });
 
-  it('Buy failing by throwing: cancel is silent, a message is shown, no message means the plain one', async () => {
+  it('Buy failing by throwing: cancel is silent, a lost connection and any other failure are said in plain words', async () => {
     const { u } = freshUnlock();
     await u.startUnlock();
     kit.buyThrows = { code: 'user-cancelled', message: 'cancelled' };
@@ -2182,12 +2182,12 @@ describe('Unlimited on the phone: the details the screen reads', () => {
     expect(u._state()).toMatchObject({ busy: false, error: null });
     kit.buyThrows = { code: 'network', message: 'Network down' };
     await u.buy();
-    expect(u._state()).toMatchObject({ busy: false, error: 'Network down' });
+    expect(u._state()).toMatchObject({ busy: false, error: NO_STORE });
     u.clearError();
     expect(u._state().error).toBeNull();
-    kit.buyThrows = { code: 'network' };
+    kit.buyThrows = { code: 'purchase-error', message: 'ASDErrorDomain 507' };
     await u.buy();
-    expect(u._state()).toMatchObject({ busy: false, error: NO_STORE });
+    expect(u._state().error).toMatch(/^The purchase didn't go through/);
     // a bare throw with nothing in it still shows the plain message
     kit.buyThrows = undefined;
     const iap = require('expo-iap');

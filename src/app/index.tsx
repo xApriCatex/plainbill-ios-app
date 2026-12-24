@@ -41,6 +41,7 @@ export default function Home() {
   const olderCopy = useStore(s => s.olderCopy);
   const docs = useStore(s => s.data.docs);
   const items = useStore(s => s.data.items);
+  const lost = useStore(store.lostRecords);
   const clients = useStore(s => s.data.clients);
   const named = useStore(s => !!s.data.business.name.trim());
   const today = useStore(s => s.today);
@@ -53,21 +54,28 @@ export default function Home() {
     return docs
       .filter(d => d.kind === tab)
       .sort((a, b) => b.issueDay - a.issueDay || b.id - a.id)
-      .map(d => ({ doc: d, who: shownClient(d, clients)?.name.trim() ?? '', total: docTotals(d, byDoc.get(d.id) ?? []).total }));
+      .map(d => {
+        const lines = byDoc.get(d.id) ?? [];
+        return { doc: d, who: shownClient(d, clients)?.name.trim() ?? '', total: docTotals(d, lines).total, damaged: lines.some(i => i.review) };
+      });
   }, [tab, docs, items, clients]);
 
-  // Sent and not marked paid, added up for each currency, so the list also says what is still to come in.
+  // Sent and not marked paid, added up for each currency, so the list also says what is still to come in. An invoice with an
+  // amount lost in a damaged file is never added up: the invoices are counted instead, until the marked line is typed again.
   const unpaid = useMemo(() => {
+    const owed = rows.filter(r => r.doc.kind === 'INV' && r.doc.status === 'SENT');
+    if (!owed.length) return '';
     const sums = new Map<string, bigint>();
-    let late = 0;
-    for (const r of rows) {
-      if (r.doc.kind !== 'INV' || r.doc.status !== 'SENT') continue;
-      sums.set(r.doc.currency, (sums.get(r.doc.currency) ?? 0n) + r.total);
-      if (overdue(r.doc, today)) late++;
+    for (const r of owed) sums.set(r.doc.currency, (sums.get(r.doc.currency) ?? 0n) + r.total);
+    const late = owed.filter(r => overdue(r.doc, today)).length;
+    const damaged = owed.filter(r => r.damaged);
+    const say = (what: string, note: string) => `Not marked paid yet: ${what}${late ? ` (${late} overdue)` : ''}${note}`;
+    if (damaged.length) {
+      const where = damaged.length === 1 ? damaged[0].doc.number : `${damaged.length} of them`;
+      return say(`${owed.length} invoice${owed.length === 1 ? '' : 's'}`, `. No total: a damaged file lost an amount on ${where}.`);
     }
-    if (!sums.size) return '';
-    return `Not marked paid yet: ${[...sums].map(([code, n]) => format(n, code)).join(' + ')}${late ? ` (${late} overdue)` : ''}`;
-  }, [rows, today]);
+    return say([...sums].map(([code, n]) => format(n, code)).join(' + '), lost ? '. Damaged records may be missing from this.' : '');
+  }, [rows, today, lost]);
 
   const people = useMemo(
     () => [...clients].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id - b.id),

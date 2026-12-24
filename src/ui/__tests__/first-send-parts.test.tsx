@@ -6,7 +6,7 @@ import { Alert } from 'react-native';
 import Document from '@/app/doc/[id]';
 import { emptyBusiness, nothingOn, type Data, type Doc, type Item } from '@/lib/model';
 import { newDoc } from '@/lib/ops';
-import { notReady, previewPdf, PREVIEW_MS } from '@/lib/send';
+import { notReady, previewPdf, PREVIEW_MS, sendPdf } from '@/lib/send';
 import * as store from '@/lib/store';
 
 import { askText } from '../ask';
@@ -67,11 +67,35 @@ describe('askText: the phone’s own box', () => {
   });
 });
 
-it('the page is the finished file itself, drawn again if the phone took its memory back', async () => {
-  await render(<Page uri="file:///cache/share/1/Invoice.pdf" />);
-  expect(mockPage.source).toEqual({ uri: 'file:///cache/share/1/Invoice.pdf' });
-  (mockPage.onContentProcessDidTerminate as () => void)();
-  expect(mockReload).toHaveBeenCalledTimes(1);
+describe('the page', () => {
+  const failed = jest.fn();
+  const dies = () => (mockPage.onContentProcessDidTerminate as () => void)();
+  beforeEach(async () => {
+    failed.mockReset();
+    mockReload.mockReset();
+    await render(<Page uri="file:///cache/share/1/Invoice.pdf" onFailed={failed} />);
+  });
+  it('is the finished file itself, drawn again if the phone took its memory back', () => {
+    expect(mockPage.source).toEqual({ uri: 'file:///cache/share/1/Invoice.pdf' });
+    dies();
+    expect(mockReload).toHaveBeenCalledTimes(1);
+    expect(failed).not.toHaveBeenCalled();
+  });
+  it('says so when it dies again as soon as it is drawn again, instead of trying for ever over a white page', () => {
+    dies();
+    dies();
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+  it('is drawn again however often the phone tidies up over a long while', () => {
+    const now = jest.spyOn(Date, 'now');
+    for (const minute of [1, 2, 3]) {
+      now.mockReturnValue(minute * 60_000);
+      dies();
+    }
+    expect(mockReload).toHaveBeenCalledTimes(3);
+    expect(failed).not.toHaveBeenCalled();
+  });
 });
 
 describe('an empty draft', () => {
@@ -104,6 +128,32 @@ describe('the preview refuses what it cannot show', () => {
   beforeEach(() => {
     mockPdf.mockReset().mockResolvedValue('file:///a.pdf');
     store._reset(book);
+  });
+  const with_ = (change: Partial<Item>, doc: Partial<Doc> = {}): Data => ({
+    ...book,
+    docs: [{ ...book.docs[0], ...doc }],
+    items: [{ ...book.items[0], description: 'Fix tap', ...change }],
+  });
+  it.each(['price', 'qty', true] as const)('a line whose number a damaged file lost (%s), exactly as Send does', async review => {
+    for (const status of ['DRAFT', 'SENT'] as const) {
+      store._reset(with_({ review }, { status }));
+      expect(await previewPdf(id, 0)).toEqual({ message: notReady(id) });
+      expect(notReady(id)).toMatch(/lost its price or quantity in a damaged file/);
+    }
+    expect(mockPdf).not.toHaveBeenCalled();
+    store._reset(with_({ unitCents: 8000 })); // typed again
+    expect(await previewPdf(id, 0)).toEqual({ uri: 'file:///a.pdf' });
+  });
+  it('a sent invoice whose lines a damaged file lost, as Send does; an empty draft may still be looked at', async () => {
+    const other: Item = { ...book.items[0], id: 90, docId: 91, description: 'Other', review: true };
+    const blank = with_({ description: '' });
+    store._reset({ ...blank, docs: [{ ...blank.docs[0], status: 'SENT' }], items: [...blank.items, other] });
+    const refused = await previewPdf(id, 0);
+    expect(refused).toEqual({ message: expect.stringMatching(/could not read any records/) });
+    expect(mockPdf).not.toHaveBeenCalled();
+    expect((await sendPdf(id)).message).toBe((refused as { message: string }).message);
+    store._reset({ ...blank, items: [...blank.items, other] });
+    expect(await previewPdf(id, 0)).toEqual({ uri: 'file:///a.pdf' });
   });
   it('another book, or a document that is gone', async () => {
     expect(await previewPdf(id, 1)).toEqual({ message: 'This document is gone.' });

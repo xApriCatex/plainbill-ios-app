@@ -9,6 +9,7 @@ import { clearInvalid, markInvalid } from '@/lib/invalid';
 import { emptyBusiness, type Data } from '@/lib/model';
 import { format } from '@/lib/money';
 import { afterSend } from '@/lib/rate';
+import { sentThisSession } from '@/lib/send';
 import * as store from '@/lib/store';
 
 import { DocMenu } from '../HeaderButtons';
@@ -68,10 +69,10 @@ jest.mock('@/lib/share', () => ({
   shareFile: async () => mockShare(),
 }));
 jest.mock('@/lib/unlock', () => ({ isUnlimited: () => false, useUnlock: () => ({ unlimited: false }) }));
-jest.mock('@/lib/rate', () => ({ afterSend: jest.fn() }));
+jest.mock('@/lib/rate', () => ({ everSent: jest.requireActual('@/lib/rate').everSent, afterSend: jest.fn() }));
 jest.mock('../Page', () => {
   const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
-  return { Page: ({ uri }: { uri: string }) => <Text>{`PAGE ${uri}`}</Text> };
+  return { Page: ({ uri, onFailed }: { uri: string; onFailed: () => void }) => <Text onPress={onFailed}>{`PAGE ${uri}`}</Text> };
 });
 const mockNotify = jest.fn();
 const mockAskText = jest.fn();
@@ -95,6 +96,12 @@ async function open(book: Data) {
 
 const EIGHTY = format(8000, 'USD'); // as this computer's region writes it
 const TAP = { description: 'Fix tap', unitCents: 8000 };
+/** Marked by hand, from the More menu: nothing has left the phone. */
+const marked = (s: 'SENT' | 'PAID') => {
+  const id = store.createDoc('INV');
+  store.setStatus(id, s);
+  return docs().find(d => d.id === id)!.number;
+};
 /** A written document, which the next screen drawn shows. */
 function write(kind: 'INV' | 'EST' = 'INV', line: typeof TAP | null = TAP) {
   const id = store.createDoc(kind);
@@ -113,6 +120,7 @@ beforeEach(async () => {
   mockSaveFails = false;
   mockUnread = false;
   takeSent(0, 0);
+  sentThisSession.clear();
   await open(empty());
   for (const f of [mockPdf, mockShare, mockNotify, mockAskText, mockChoose, asked, mockRouter.back, mockRouter.replace, mockRouter.push]) f.mockReset();
   mockPdf.mockReturnValue('file:///a.pdf');
@@ -158,6 +166,83 @@ describe('Preview', () => {
     await settle();
     expect(again.queryByText(/Your name is missing/)).toBeNull();
     expect(mockPdf.mock.calls.at(-1)![0]).toContain('Oak Lane');
+  });
+
+  /** The page drawn is told by its address: with the name on it, or without. */
+  const byName = () => mockPdf.mockImplementation((html: string) => `file:///${html.includes('Oak Lane') ? 'named' : 'nameless'}.pdf`);
+
+  it('is made again with the name given at Send, when the share sheet is then closed', async () => {
+    byName();
+    mockShare.mockReturnValue(false);
+    const id = write();
+    const view = await render(<Preview />);
+    await settle();
+    expect(view.getByText('PAGE file:///nameless.pdf')).toBeTruthy();
+    await press(view, 'Send PDF');
+    expect(status(id)).toBe('DRAFT');
+    expect(view.getByText('PAGE file:///named.pdf')).toBeTruthy();
+    expect(view.queryByText(/Your name is missing/)).toBeNull();
+  });
+
+  it('is not made again behind an open share sheet, nor when nothing changed, nor once it is sent', async () => {
+    byName();
+    write();
+    const view = await render(<Preview />);
+    await settle();
+    let close: (sent: boolean) => void = () => {};
+    mockShare.mockImplementation(() => new Promise(r => (close = r)));
+    await press(view, 'Send PDF');
+    expect(mockPdf).toHaveBeenCalledTimes(2); // the page looked at, and the one in the share sheet
+    await act(async () => close(false));
+    await settle();
+    expect(mockPdf).toHaveBeenCalledTimes(3); // now with the name
+    await press(view, 'Send PDF');
+    await act(async () => close(false));
+    await settle();
+    expect(mockPdf).toHaveBeenCalledTimes(4); // only the one sent: the page already shows all there is
+    await press(view, 'Send PDF');
+    await act(async () => close(true));
+    await settle();
+    expect(mockPdf).toHaveBeenCalledTimes(5);
+  });
+
+  it('is made again when something changed while another screen was over it, and only once back in front', async () => {
+    byName();
+    write();
+    const view = await render(<Preview />);
+    await settle();
+    await act(async () => mockVisits.forEach(v => v.blur()));
+    await act(async () => store.editBusiness({ name: 'Oak Lane' }));
+    await settle();
+    expect(mockPdf).toHaveBeenCalledTimes(1);
+    await act(async () => mockVisits.forEach(v => v.focus()));
+    await settle();
+    expect(view.getByText('PAGE file:///named.pdf')).toBeTruthy();
+  });
+
+  it('a page the phone cannot draw says so, and can be made again', async () => {
+    write();
+    const view = await render(<Preview />);
+    await settle();
+    await fireEvent.press(view.getByText('PAGE file:///a.pdf'));
+    expect(view.getByText('The phone could not show the PDF.')).toBeTruthy();
+    expect(view.queryByText(/^PAGE/)).toBeNull();
+    await press(view, 'Make it again');
+    expect(view.getByText('PAGE file:///a.pdf')).toBeTruthy();
+  });
+
+  it('at the largest text its words scroll, and the page and Send PDF keep their place', async () => {
+    write();
+    mockPdf.mockImplementation(() => {
+      throw new Error('x');
+    });
+    const view = await render(<Preview />);
+    await settle();
+    const scrolls = view.container.queryAll(n => n.type === 'RCTScrollView');
+    const inside = (find: RegExp) => scrolls.findIndex(s => s.queryAll(n => n.type === 'Text' && find.test(String(n.children[0]))).length > 0);
+    expect(inside(/^This is what your client gets/)).toBe(0);
+    expect(inside(/^The PDF could not be made/)).toBe(1);
+    expect(inside(/^Send PDF$/)).toBe(-1);
   });
 
   it('a page that could not be made says so in our words, and can be made again', async () => {
@@ -267,19 +352,38 @@ describe('nothing empty or nameless goes out by accident', () => {
     expect(status(id)).toBe('SENT');
   });
 
-  it('someone who has a name, or has sent before (1.1.1), is never asked', async () => {
-    await open(empty('Oak Lane'));
+  it('a document marked Sent or Paid by hand is not a PDF sent: the first real one still asks', async () => {
+    marked('SENT');
+    marked('PAID');
     write();
-    let view = await render(<Document />);
+    const view = await render(<Document />);
     await press(view, 'Send PDF');
-    await view.unmount();
-    await open(empty());
-    store.setStatus(store.createDoc('INV'), 'SENT');
+    expect(mockAskText).toHaveBeenCalledTimes(1);
+    expect(mockPdf.mock.calls[0][0]).toContain('Oak Lane');
+  });
+
+  const before: Record<string, () => void | Promise<void>> = {
+    'has a name': () => open(empty('Oak Lane')),
+    'updates from 1.1.1, which kept only the count of PDFs sent': () => void (mockFiles['rate.json'] = '{"sends":1}'),
+    'sent only an estimate, before the app was closed': () => void (mockFiles['rate.json'] = '{"sends":1,"asked":[1]}'),
+    'has a count that cannot be read, which only a send can have written': () => void (mockFiles['rate.json'] = '{"sends'),
+    'restored a book on a new phone, with a free send counted': () => void store.noteSend(marked('SENT')),
+  };
+  it.each(Object.keys(before))('someone who %s is never asked', async who => {
+    await before[who]();
     write();
-    view = await render(<Document />);
+    const view = await render(<Document />);
     await press(view, 'Send PDF');
-    expect(mockShare).toHaveBeenCalledTimes(2);
+    expect(mockShare).toHaveBeenCalledTimes(1);
     expect(mockAskText).not.toHaveBeenCalled();
+  });
+
+  it('a new start on a phone that still counts the free sends of an earlier one is asked', async () => {
+    store.noteSend('INV-0001'); // the keychain outlives the app; this INV-0001 is another one
+    write();
+    const view = await render(<Document />);
+    await press(view, 'Send PDF');
+    expect(mockAskText).toHaveBeenCalledTimes(1);
   });
 
   it('a double tap on Send opens one share sheet', async () => {
@@ -425,6 +529,82 @@ describe('the rating prompt belongs to a good send', () => {
     await act(async () => mockVisits.forEach(v => v.focus()));
     expect(still()).toBe(false);
     expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  describe('and to the visit it was tapped in', () => {
+    /** Send tapped, and the share sheet still open. Gives back what ends it with the PDF gone. */
+    async function tap(view: Awaited<ReturnType<typeof render>>) {
+      let go: (sent: boolean) => void = () => {};
+      mockShare.mockImplementation(() => new Promise(r => (go = r)));
+      await press(view, 'Send PDF');
+      expect(mockShare).toHaveBeenCalledTimes(1);
+      return async () => {
+        await act(async () => go(true));
+        await settle();
+      };
+    }
+    const leave = () => act(async () => mockVisits.forEach(v => v.blur()));
+    const comeBack = () => act(async () => mockVisits.forEach(v => v.focus()));
+    /** Marked, its free send used and counted, and no more than that. */
+    function wentQuietly(id: number) {
+      expect(status(id)).toBe('SENT');
+      expect(store.getState().sent).toHaveLength(1);
+      expect(asked.mock.calls).toEqual([[false]]);
+      expect(mockRouter.back).not.toHaveBeenCalled();
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+      expect(mockRouter.push).not.toHaveBeenCalled();
+      expect(takeSent(id, store.getState().era)).toBeNull();
+    }
+
+    it('from the document: whoever left and came back finds it sent, with no card and no prompt', async () => {
+      const id = write();
+      const view = await render(<Document />);
+      const goes = await tap(view);
+      await leave();
+      await comeBack();
+      await goes();
+      expect(view.queryByText(/^Sent: /)).toBeNull();
+      expect(view.getByRole('button', { name: 'Mark paid' })).toBeTruthy();
+      wentQuietly(id);
+    });
+
+    it('from the preview: whoever left it is not taken anywhere, and the document claims nothing later', async () => {
+      const id = write();
+      const view = await render(<Preview />);
+      await settle();
+      const goes = await tap(view);
+      await leave();
+      await goes();
+      await view.unmount();
+      const doc = await render(<Document />);
+      await settle();
+      expect(doc.queryByText(/^Sent: /)).toBeNull();
+      wentQuietly(id);
+    });
+
+    it.each([
+      ['document', Document],
+      ['preview', Preview],
+    ])('from the %s, closed by then: sent and counted all the same', async (_, Screen) => {
+      const id = write();
+      const view = await render(<Screen />);
+      await settle();
+      const goes = await tap(view);
+      await view.unmount();
+      await goes();
+      wentQuietly(id);
+    });
+
+    it('a PDF that went but could not be saved is still said, and not counted, as before', async () => {
+      write();
+      const view = await render(<Document />);
+      const goes = await tap(view);
+      await leave();
+      mockSaveFails = true;
+      await goes();
+      expect(mockNotify).toHaveBeenCalledWith('Sent, but not saved', expect.any(String));
+      expect(asked).not.toHaveBeenCalled();
+    });
   });
 
   it('a save that starts failing after the send takes the moment away', async () => {

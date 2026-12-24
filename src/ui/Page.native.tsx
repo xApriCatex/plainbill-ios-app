@@ -20,7 +20,7 @@ export function Page({ uri, onFailed }: { uri: string; onFailed: () => void }) {
       contentInsetAdjustmentBehavior="never"
       // The phone can take the page's memory back while Plainbill is away; it is drawn again, never left white.
       onContentProcessDidTerminate={() => {
-        const now = performance.now();
+        const now = Date.now();
         const again = now - died.current < AGAIN_MS;
         died.current = now;
         if (again) onFailed();

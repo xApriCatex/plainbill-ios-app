@@ -127,5 +127,5 @@ it('scrolling the document puts the keyboard away, so Preview and Send PDF can b
   store._reset(newDoc({ business: emptyBusiness(), clients: [], docs: [], items: [] }, 'INV', 20400).data);
   const view = await render(<Document />);
   await act(async () => {});
-  expect(JSON.stringify(view.toJSON())).toContain('"keyboardDismissMode":"on-drag"');
+  expect(view.container.queryAll(n => n.props.keyboardDismissMode === 'on-drag')).toHaveLength(1);
 });

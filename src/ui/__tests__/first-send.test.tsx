@@ -424,8 +424,9 @@ describe('once it is sent', () => {
 
   // From iOS 26 on the page starts under its header: scrolled to 0, "Sent: $80.00" stayed hidden there (robot run 51556897100).
   it.each([['27.2', -116], ['26.0', -116], ['18.6', 0]])('on iOS %s the page goes to its real top, where the card can be read', async (version, top) => {
-    const phone = jest.replaceProperty(Platform, 'Version', version);
-    const to = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: (o: object) => void }, 'scrollTo');
+    const phone = jest.spyOn(Platform as { Version: string }, 'Version', 'get').mockReturnValue(version);
+    const to = (ScrollView.prototype as unknown as { scrollTo: jest.Mock }).scrollTo; // one for every test here
+    to.mockClear();
     mockHeader = 116;
     write();
     store.editBusiness({ name: 'Oak Lane' });
@@ -435,8 +436,7 @@ describe('once it is sent', () => {
     expect(to.mock.calls).toEqual([[{ y: top, animated: true }]]);
     // React Native goes above 0 only when it is told that it may.
     expect(view.container.queryAll(n => n.type === 'RCTScrollView')[0].props.scrollToOverflowEnabled).toBe(true);
-    to.mockRestore();
-    phone.restore();
+    phone.mockRestore();
   });
 
   // On the phone a row that may wrap takes the whole width of the bar: the total beside it was gone (same run).

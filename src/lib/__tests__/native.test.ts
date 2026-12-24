@@ -128,6 +128,7 @@ describe('43bn/43dk/43dv: book and allowance recovery', () => {
       release();
       expect(await result).toBe('stale');
       expect(store.getState().data.business.name).toBe('A more recent change');
+      await store.flush(); // its save comes 250 ms later, on a busy PC in the middle of another test's book
     } finally {
       release();
       mockLogoGate = null;

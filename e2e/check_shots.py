@@ -47,7 +47,7 @@ def pdf_drawn(im):
 # 1. the bar at the bottom shows the total on the left, and Send PDF ends at the page's margin of 16;
 # 2. after a send the blue card starts below the header, with its first line in view.
 # An update run takes some of these pictures on the live version, which has the bar and no card: there the card is not asked for.
-BAR_SHOTS = ('05-invoice-filled', '08-sent', '10-converted', '18-sent-next')
+BAR_SHOTS = ('03-new-invoice', '05-invoice-filled', '08-sent', '10-converted', '18-sent-next')
 CARD_SHOTS = {'08-sent': False, '18-sent-next': True}  # True: the card has to be there
 SEND, CARD = (0x1F, 0x3A, 0x5F), (0xDC, 0xE6, 0xF3)  # primary and sentBg in src/ui/theme.ts
 MARGIN, HEADER = 16, 130  # the header ends at 116; a page at its top has the status line first, then the card

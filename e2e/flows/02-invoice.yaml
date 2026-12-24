@@ -62,24 +62,20 @@ name: A new invoice with a new client
     visible: "\\$250\\.00"
     timeout: 10000
 # The number pad has no return key and Maestro's hideKeyboard is unreliable on it (run 46108977531): a tap on a plain
-# label in the scrolling page puts the keyboard away, as a person would.
-- scrollUntilVisible:
-    element: "Subtotal"
-    direction: DOWN
-    timeout: 15000
-- tapOn: "Subtotal"
+# label in the scrolling page puts the keyboard away, as a person would. A label above the keyboard: "Subtotal" is under it,
+# and the robot then typed a "/" with that tap (run 51576808747).
+- tapOn: "Lines"
 - tapOn:
     text: "Tax %"
     index: 1
     retryTapIfNoChange: false
 - inputText: "10"
+# Looked at by eye: the tax box stands above the keyboard while it is typed in.
+- takeScreenshot: 05a-tax-and-keyboard
 # The number pad has no return key and Maestro's hideKeyboard is unreliable on it (run 46108977531): a tap on a plain
-# label in the scrolling page puts the keyboard away, as a person would.
-- scrollUntilVisible:
-    element: "Subtotal"
-    direction: DOWN
-    timeout: 15000
-- tapOn: "Subtotal"
+# label in the scrolling page puts the keyboard away, as a person would. A label above the keyboard: "Subtotal" is under it,
+# and the robot then typed a "/" with that tap (run 51576808747).
+- tapOn: "Lines"
 # $250.00 + 10% tax ($25.00) = $275.00, in the sums card and the bar at the bottom.
 - assertVisible: "\\$25\\.00"
 - assertVisible: "\\$275\\.00"

@@ -338,8 +338,8 @@ export default function DocScreen() {
           </Text>
         </View>
         <View style={[styles.actions, stacked && { flexWrap: 'wrap' }]}>
-          <Button label="Preview" kind="secondary" onPress={preview} style={styles.action} />
-          <Button label="Send PDF" busy={sending} onPress={send} style={[styles.action, styles.sendAction]} />
+          <Button label="Preview" kind="secondary" onPress={preview} style={[styles.action, stacked && styles.fill]} />
+          <Button label="Send PDF" busy={sending} onPress={send} style={[styles.action, styles.sendAction, stacked && styles.fill]} />
         </View>
       </View>
     </View>
@@ -515,9 +515,11 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   totalRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12 },
-  // Never wraps beside the total: on the phone a row that may wrap takes the whole width of the bar, and the total has none left.
   actions: { flexDirection: 'row', gap: 10 },
-  action: { flexGrow: 1, paddingHorizontal: 14 },
+  action: { paddingHorizontal: 14 },
   sendAction: { minWidth: 120 },
+  // Only when the bar is stacked: on the phone (not in a browser) a row beside the total whose buttons may grow takes the whole
+  // width of the bar, the total has none left and Send PDF runs past the margin.
+  fill: { flexGrow: 1 },
   total: { fontSize: 22, lineHeight: 28, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

@@ -35,12 +35,9 @@ name: An estimate turned into an invoice
 - takeScreenshot: 09-line-offer
 - tapOn: "Use Rewire kitchen, \\$125\\.00"
 # The number pad has no return key and Maestro's hideKeyboard is unreliable on it (run 46108977531): a tap on a plain
-# label in the scrolling page puts the keyboard away, as a person would.
-- scrollUntilVisible:
-    element: "Subtotal"
-    direction: DOWN
-    timeout: 15000
-- tapOn: "Subtotal"
+# label in the scrolling page puts the keyboard away, as a person would. A label above the keyboard: "Subtotal" is under it,
+# and the robot then typed a "/" with that tap (run 51576808747).
+- tapOn: "Lines"
 - extendedWaitUntil:
     visible: "\\$125\\.00"
     timeout: 10000

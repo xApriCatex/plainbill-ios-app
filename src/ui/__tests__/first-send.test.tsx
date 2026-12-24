@@ -439,9 +439,10 @@ describe('once it is sent', () => {
     phone.mockRestore();
   });
 
-  // On the phone a row that may wrap takes the whole width of the bar: the total beside it was gone (same run).
-  it.each([[false, 'row', undefined], [true, 'column', 'wrap']] as const)(
-    'the total keeps its place in the bar with the two buttons (large text: %s)', async (large, bar, wrap) => {
+  // On the phone a row beside the total whose buttons may grow takes the whole width of the bar: the total was gone (same run, and
+  // 51576808747). React Native's own layout engine, run on the PC with these styles, gives the very places seen on the phone.
+  it.each([[false, 'row', undefined, undefined], [true, 'column', 'wrap', 1]] as const)(
+    'the total keeps its place in the bar with the two buttons (large text: %s)', async (large, bar, wrap, grow) => {
       const text = jest.spyOn(big, 'useBigText').mockReturnValue(large);
       write();
       const view = await render(<Document />);
@@ -449,6 +450,8 @@ describe('once it is sent', () => {
       const [inBar, inRow] = [buttons.parent!, buttons].map(n => StyleSheet.flatten(n.props.style));
       expect([inBar.position, inBar.flexDirection]).toEqual(['absolute', bar]);
       expect([inRow.flexDirection, inRow.flexWrap]).toEqual(['row', wrap]);
+      const each = ['Preview', 'Send PDF'].map(name => StyleSheet.flatten(view.getByRole('button', { name }).props.style));
+      expect(each.map(s => s.flexGrow ?? s.flex)).toEqual([grow, grow]);
       text.mockRestore();
     });
 

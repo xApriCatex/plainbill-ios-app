@@ -12,7 +12,7 @@ on:
 jobs:
   robot:
     runs-on: xcode-27
-    timeout-minutes: 75  # build ~15-20 min + 8 flows ~25 min (flows 01-03 took 9 min, run 46117154092); 43ft headroom; a hung run stops here
+    timeout-minutes: 75  # build ~15-20 min + 10 flows ~32 min (flows 01-03 took 9 min, run 46117154092); 43ft headroom; a hung run stops here
     env:
       CI: "1"
     steps:

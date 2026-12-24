@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 env:
-  OLD_COMMIT: b72695054407cd3e1b1282d3799e7b6c9bdec458  # 1.1.0 build 6, as live on the App Store
+  OLD_COMMIT: 6daf0c2352bae35701bde7da35374a1bb8022045  # 1.1.1 build 7, as live on the App Store
 
 jobs:
   old-app:
@@ -90,7 +90,7 @@ jobs:
   upgrade:
     needs: [old-app, new-app]
     runs-on: xcode-27
-    timeout-minutes: 180  # the 8 flows measured 18-28 min, plus the update step
+    timeout-minutes: 180  # 8 flows measured 18-28 min and 1.2.0 adds two, plus the update step
     steps:
       - uses: actions/checkout@v4
       - name: The built store version

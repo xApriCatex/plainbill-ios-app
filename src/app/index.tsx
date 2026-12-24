@@ -139,7 +139,7 @@ export default function Home() {
           {Math.min(sentThisMonth, FREE_PER_MONTH)} of {FREE_PER_MONTH} free invoices sent this month. {Est}s are always free.
         </Text>
       )}
-      {!!unpaid && <Text style={[styles.unpaid, { color: c.text }]}>{unpaid}</Text>}
+      {!!unpaid && !loadFailed && <Text style={[styles.unpaid, { color: c.text }]}>{unpaid}</Text>}
     </View>
   );
 

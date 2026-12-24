@@ -16,18 +16,41 @@ import { handOver, takeSent } from '../useSendPdf';
 
 let mockParams: Record<string, string> = {};
 const mockRouter = { canGoBack: () => true, back: jest.fn(), replace: jest.fn(), push: jest.fn() };
+/** The screens drawn now: another screen can come over them (blur) and go again (focus). */
+const mockVisits = new Set<{ blur: () => void; focus: () => void }>();
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
   useRouter: () => mockRouter,
-  useFocusEffect: (run: () => void) => jest.requireActual<typeof import('react')>('react').useEffect(run, [run]),
+  useFocusEffect: (run: () => void | (() => void)) =>
+    jest.requireActual<typeof import('react')>('react').useEffect(() => {
+      let undo = run();
+      const visit = {
+        blur: () => {
+          undo?.();
+          undo = undefined;
+        },
+        focus: () => {
+          undo = run();
+        },
+      };
+      mockVisits.add(visit);
+      return () => {
+        mockVisits.delete(visit);
+        undo?.();
+      };
+    }, [run]),
 }));
 jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 
 const mockFiles: Record<string, string> = {};
 let mockSaveFails = false;
+let mockUnread = false;
 jest.mock('@/lib/storage', () => ({
-  readText: async (n: string) => mockFiles[n] ?? null,
+  readText: async (n: string) => {
+    if (mockUnread) throw new Error('locked');
+    return mockFiles[n] ?? null;
+  },
   writeText: async (n: string, t: string) => {
     if (mockSaveFails) throw new Error('full');
     mockFiles[n] = t;
@@ -88,6 +111,7 @@ async function press(view: Awaited<ReturnType<typeof render>>, name: string) {
 beforeEach(async () => {
   for (const k of Object.keys(mockFiles)) delete mockFiles[k];
   mockSaveFails = false;
+  mockUnread = false;
   takeSent(0, 0);
   await open(empty());
   for (const f of [mockPdf, mockShare, mockNotify, mockAskText, mockChoose, asked, mockRouter.back, mockRouter.replace, mockRouter.push]) f.mockReset();
@@ -316,6 +340,25 @@ describe('once it is sent', () => {
     expect(view.queryByRole('button', { name: 'Turn into invoice' })).toBeNull();
   });
 
+  it('while the saved book cannot be read, no total is claimed and no button is offered that would do nothing', async () => {
+    store.setStatus(write(), 'SENT');
+    await store.flush();
+    const home = await render(<Home />);
+    expect(home.getByText(/^Not marked paid yet: /)).toBeTruthy();
+    await home.unmount();
+    mockUnread = true;
+    const data = store.getState().data;
+    store._reset(data);
+    await store.init();
+    expect(store.getState().loadFailed).toBe(true);
+    const locked = await render(<Home />);
+    expect(locked.queryByText(/^Not marked paid yet: /)).toBeNull();
+    await locked.unmount();
+    const view = await render(<Document />);
+    expect(view.getByRole('button', { name: 'Send PDF' })).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'Mark paid' })).toBeNull();
+  });
+
   it('the More menu still marks, with the same red check', async () => {
     const id = write();
     mockChoose.mockImplementation(async (options: string[]) => options.indexOf('Mark paid'));
@@ -369,6 +412,19 @@ describe('the rating prompt belongs to a good send', () => {
     expect(still()).toBe(true);
     await view.unmount(); // closed, or another screen over it
     expect(still()).toBe(false);
+  });
+
+  it('fault A: leaving the page and coming straight back does not bring the old moment with it', async () => {
+    write();
+    const view = await render(<Document />);
+    await press(view, 'Send PDF');
+    const [, still] = lastAsk();
+    expect(still()).toBe(true);
+    await act(async () => mockVisits.forEach(v => v.blur()));
+    expect(still()).toBe(false);
+    await act(async () => mockVisits.forEach(v => v.focus()));
+    expect(still()).toBe(false);
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it('a save that starts failing after the send takes the moment away', async () => {

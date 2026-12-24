@@ -95,7 +95,7 @@ export default function DocScreen() {
 
   // Once a PDF has gone, from here or from its preview: shown at the top, and the rating prompt may follow while the
   // person is still looking at it.
-  const inFront = useRef(false);
+  const visit = useRef(0); // moves on each time the page is left or comes back, so a moment never outlives its visit
   const celebrate = useCallback(
     (r: Outcome) => {
       touched.current = true;
@@ -107,18 +107,19 @@ export default function DocScreen() {
       setJustSent(words);
       scroll.current?.scrollTo({ y: 0, animated: true });
       AccessibilityInfo.announceForAccessibility(words);
-      void afterSend(!r.partial, () => inFront.current && stillGood(id, era));
+      const now = visit.current;
+      void afterSend(!r.partial, () => visit.current === now && stillGood(id, era));
     },
     [id, era],
   );
   const { send, sending } = useSendPdf(id, era, celebrate);
   useFocusEffect(
     useCallback(() => {
-      inFront.current = true;
+      visit.current++;
       const r = takeSent(id, era);
       if (r) celebrate(r);
       return () => {
-        inFront.current = false;
+        visit.current++;
       };
     }, [id, era, celebrate]),
   );

@@ -20,7 +20,8 @@ export function SentCard({ doc, era, late, justSent }: Props) {
   const c = useColors();
   const router = useRouter();
   const made = useStore(s => s.data.docs.some(d => d.fromEstimateId === doc.id));
-  if (doc.status !== 'SENT') return null;
+  const unread = useStore(s => s.loadFailed); // nothing can be marked while the saved book could not be read
+  if (doc.status !== 'SENT' || unread) return null;
   const inv = doc.kind === 'INV';
   if (!inv && made && !justSent) return null;
   const due = doc.dueDay == null ? '' : `${late ? 'It was due' : 'Due'} ${showDay(doc.dueDay)}.`;

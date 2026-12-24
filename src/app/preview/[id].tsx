@@ -86,15 +86,15 @@ export default function Preview() {
   }
   return (
     <View style={under}>
-      {/* At the largest text sizes these words scroll, so the page keeps half the screen and Send PDF stays on it. */}
+      {/* At the largest text sizes these words scroll (a warning first), so the page and Send PDF stay on the screen. */}
       <ScrollView style={styles.words} contentContainerStyle={styles.head}>
+        <SaveNote />
         <Text style={[styles.body, { color: c.text }]}>
           {doc.status === 'DRAFT' ? 'This is what your client gets. Nothing is sent yet.' : 'This is what your client gets.'}
         </Text>
         {!named && (
           <Button label="Your name is missing from it. Add it" kind="plain" onPress={() => router.push('/business')} style={styles.name} />
         )}
-        <SaveNote />
       </ScrollView>
       <View style={[styles.page, { borderColor: c.line, backgroundColor: c.photoBg }]}>
         {page.uri ? (

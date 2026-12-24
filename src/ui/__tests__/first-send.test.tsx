@@ -328,9 +328,9 @@ describe('nothing empty or nameless goes out by accident', () => {
     expect(JSON.parse(mockFiles['plainbill.json']).business.name).toBe('Oak Lane');
   });
 
-  it('"Send without a name" sends it, and is not asked again', async () => {
+  it.each(['INV', 'EST'] as const)('"Send without a name" sends an %s, and is not asked again', async kind => {
     mockAskText.mockResolvedValue('');
-    const id = write();
+    const id = write(kind);
     const view = await render(<Document />);
     await press(view, 'Send PDF');
     expect(status(id)).toBe('SENT');

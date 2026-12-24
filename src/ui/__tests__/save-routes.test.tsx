@@ -40,6 +40,7 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('@/lib/store', () => ({
   useStore: (pick: (s: State) => unknown) => pick(mockState),
   getState: () => mockState,
+  within: (work: Promise<unknown>) => work,
   leaveClient: (...args: unknown[]) => mockLeaveClient(...args),
   setClient: (...args: unknown[]) => mockSetClient(...args),
   editClient: (...args: unknown[]) => mockEditClient(...args),
@@ -51,7 +52,8 @@ jest.mock('@/lib/unlock', () => ({
   loadPrice: jest.fn(),
   clearError: jest.fn(),
 }));
-jest.mock('@/lib/files', () => ({ logoSrc: () => null }));
+jest.mock('@/lib/files', () => ({ logoSrc: () => null, logoDataUri: async () => null }));
+jest.mock('@/lib/share', () => ({ pdfFile: async () => 'file:///invoice.pdf' }));
 jest.mock('../ask', () => ({
   choose: async (options: string[]) => options.indexOf('Delete'),
   confirm: () => mockConfirm(),

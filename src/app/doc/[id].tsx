@@ -75,7 +75,7 @@ export default function DocScreen() {
   useEffect(() => () => clearInvalid(owner), [owner]);
   const [focusLine, setFocusLine] = useState<number | null>(null);
   const [typed, setTyped] = useState('');
-  const [justSent, setJustSent] = useState(false);
+  const [justSent, setJustSent] = useState('');
   const [barHeight, setBarHeight] = useState(0);
   const scroll = useRef<ScrollViewInstance>(null);
 
@@ -103,10 +103,10 @@ export default function DocScreen() {
       const sent = s.era === era ? s.data.docs.find(d => d.id === id) : undefined;
       if (r.unsaved || !sent) return;
       haptic.done();
-      setJustSent(true);
+      const words = sentWords(format(docTotals(sent, s.data.items).total, sent.currency), shownClient(sent, s.data.clients)?.name ?? '');
+      setJustSent(words);
       scroll.current?.scrollTo({ y: 0, animated: true });
-      const total = format(docTotals(sent, s.data.items).total, sent.currency);
-      AccessibilityInfo.announceForAccessibility(sentWords(total, shownClient(sent, s.data.clients)?.name ?? ''));
+      AccessibilityInfo.announceForAccessibility(words);
       void afterSend(!r.partial, () => inFront.current && stillGood(id, era));
     },
     [id, era],
@@ -159,7 +159,7 @@ export default function DocScreen() {
           <StatusLabel doc={doc} late={late} />
           {from && <Text style={[styles.small, { color: c.muted }]}>From {est} {from.number}</Text>}
         </View>
-        <SentCard doc={doc} era={era} total={money(t.total)} who={who?.name ?? ''} late={late} justSent={justSent} />
+        <SentCard doc={doc} era={era} late={late} justSent={justSent} />
 
         <Pressable
           accessibilityRole="button"

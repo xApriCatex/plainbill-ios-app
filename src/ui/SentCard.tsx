@@ -13,9 +13,10 @@ import { useColors } from './theme';
 /** "Sent: $80.00 for Mrs Patel", said the moment it has gone; the amount alone without a client. */
 export const sentWords = (total: string, who: string) => `Sent: ${total}${who.trim() ? ` for ${who.trim()}` : ''}`;
 
-type Props = { doc: Doc; era: number; total: string; who: string; late: boolean; justSent: boolean };
+/** [justSent]: sentWords as it was when the PDF went, so a later edit never changes what the card says was sent; '' otherwise. */
+type Props = { doc: Doc; era: number; late: boolean; justSent: string };
 
-export function SentCard({ doc, era, total, who, late, justSent }: Props) {
+export function SentCard({ doc, era, late, justSent }: Props) {
   const c = useColors();
   const router = useRouter();
   const made = useStore(s => s.data.docs.some(d => d.fromEstimateId === doc.id));
@@ -30,7 +31,7 @@ export function SentCard({ doc, era, total, who, late, justSent }: Props) {
       : `When they say yes to this ${est}, turn it into an invoice.`;
   return (
     <View style={[styles.card, { backgroundColor: c.sentBg }]}>
-      {(justSent || inv) && <Text style={[styles.main, { color: c.text }]}>{justSent ? sentWords(total, who) : 'Not marked paid yet'}</Text>}
+      {(!!justSent || inv) && <Text style={[styles.main, { color: c.text }]}>{justSent || 'Not marked paid yet'}</Text>}
       {!!next && <Text style={[styles.body, { color: c.text }]}>{next}</Text>}
       {inv && (
         <Button

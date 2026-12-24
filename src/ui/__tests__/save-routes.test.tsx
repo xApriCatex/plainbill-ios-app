@@ -5,6 +5,7 @@ import Business from '@/app/business';
 import Document from '@/app/doc/[id]';
 import Client from '@/app/client/[id]';
 import Pick from '@/app/pick/[id]';
+import Preview from '@/app/preview/[id]';
 import Unlock from '@/app/unlock';
 import { emptyBusiness } from '@/lib/model';
 import { newClient, newDoc } from '@/lib/ops';
@@ -29,9 +30,12 @@ const mockEditClient = jest.fn();
 const mockLeaveClient = jest.fn();
 
 jest.mock('expo-router', () => ({
+  useFocusEffect: (run: () => void) => jest.requireActual<typeof import('react')>('react').useEffect(run, [run]),
   useLocalSearchParams: () => mockParams,
   useRouter: () => ({ canGoBack: () => true, back: jest.fn(), replace: jest.fn(), push: jest.fn() }),
 }));
+jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
+jest.mock('../Page', () => ({ Page: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@/lib/store', () => ({
   useStore: (pick: (s: State) => unknown) => pick(mockState),
@@ -64,6 +68,8 @@ const routes = [
   ['missing client', Client, empty, -1],
   ['client picker', Pick, invoice.data, invoice.id],
   ['missing picker document', Pick, empty, -1],
+  ['preview', Preview, invoice.data, invoice.id],
+  ['missing preview document', Preview, empty, -1],
   ['paywall', Unlock, invoice.data, -1],
   ['unlocked paywall', Unlock, invoice.data, -1],
 ] as const;
@@ -93,6 +99,7 @@ it.each([
   [Document, 'This document is gone.'],
   [Client, 'This client is gone.'],
   [Pick, 'This document is gone.'],
+  [Preview, 'This document is gone.'],
 ] as const)('43bs: %p labels a record gone only after loading', async (Screen, gone) => {
   mockParams = { id: '-1' };
   mockState = { ...now, ready: false, saveFailed: false, saveWaiting: false, allowanceUnread: false, cleanupFailed: false, loadFailed: false };
@@ -107,6 +114,7 @@ it.each([
 it.each([
   [Client, client.id, 'This client is gone.'],
   [Pick, invoice.id, 'This document is gone.'],
+  [Preview, invoice.id, 'This document is gone.'],
 ] as const)('43dp: %p cannot edit a record with the same id after a restore', async (Screen, id, gone) => {
   mockParams = { id: String(id) };
   mockState = { ...now, data: invoice.data, saveFailed: false, saveWaiting: false, allowanceUnread: false, cleanupFailed: false, loadFailed: false };

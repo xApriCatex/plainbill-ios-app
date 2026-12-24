@@ -312,6 +312,8 @@ describe('once it is sent', () => {
     expect(made).toHaveLength(1);
     expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/doc/[id]', params: { ...mockParams, id: String(made[0].id) } });
     expect(view.queryByRole('button', { name: 'Turn into invoice' })).toBeNull();
+    await act(async () => store.setStatus(id, 'SENT')); // marked sent again from the More menu: its invoice is there already
+    expect(view.queryByRole('button', { name: 'Turn into invoice' })).toBeNull();
   });
 
   it('the More menu still marks, with the same red check', async () => {

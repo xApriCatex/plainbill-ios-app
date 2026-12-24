@@ -119,6 +119,13 @@ it('fault B: when the count itself is refused, nothing is asked and the first se
   expect(mockPrompt).toHaveBeenCalledTimes(1);
 });
 
+it('fault B: a phone with room again a moment later still asks nothing for a send it could not count', async () => {
+  mockRefuse = t => JSON.parse(t).asked.length === 0;
+  await send();
+  expect(mockPrompt).not.toHaveBeenCalled();
+  expect(saved()).toBeNull();
+});
+
 it('fault B: a prompt the phone could not show is not remembered as asked', async () => {
   mockPrompt.mockImplementationOnce(() => {
     throw new Error('no scene');

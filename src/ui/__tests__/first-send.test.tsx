@@ -7,6 +7,7 @@ import Document from '@/app/doc/[id]';
 import Preview from '@/app/preview/[id]';
 import { clearInvalid, markInvalid } from '@/lib/invalid';
 import { emptyBusiness, type Data } from '@/lib/model';
+import { format } from '@/lib/money';
 import { afterSend } from '@/lib/rate';
 import * as store from '@/lib/store';
 
@@ -69,6 +70,7 @@ async function open(book: Data) {
   await store.init();
 }
 
+const EIGHTY = format(8000, 'USD'); // as this computer's region writes it
 const TAP = { description: 'Fix tap', unitCents: 8000 };
 /** A written document, which the next screen drawn shows. */
 function write(kind: 'INV' | 'EST' = 'INV', line: typeof TAP | null = TAP) {
@@ -171,7 +173,7 @@ describe('Preview', () => {
     await view.unmount();
     const doc = await render(<Document />);
     await settle();
-    expect(doc.getByText('Sent: $80.00')).toBeTruthy();
+    expect(doc.getByText(`Sent: ${EIGHTY}`)).toBeTruthy();
     expect(asked).toHaveBeenCalledTimes(1);
   });
 
@@ -260,7 +262,12 @@ describe('nothing empty or nameless goes out by accident', () => {
     write();
     const view = await render(<Document />);
     const send = view.getByRole('button', { name: 'Send PDF' });
-    await Promise.all([fireEvent.press(send), fireEvent.press(send)]);
+    // Both taps land on the button as it was drawn before the first one, as on a slow phone.
+    const tap = send.props.onClick as (e: object) => void;
+    await act(async () => {
+      tap({ stopPropagation: () => {} });
+      tap({ stopPropagation: () => {} });
+    });
     await settle();
     expect(mockAskText).toHaveBeenCalledTimes(1);
     expect(mockShare).toHaveBeenCalledTimes(1);
@@ -274,10 +281,10 @@ describe('once it is sent', () => {
     const view = await render(<Document />);
     expect(view.queryByRole('button', { name: 'Mark paid' })).toBeNull(); // a draft is not for paying
     await press(view, 'Send PDF');
-    expect(view.getByText('Sent: $80.00 for Mrs Patel')).toBeTruthy();
+    expect(view.getByText(`Sent: ${EIGHTY} for Mrs Patel`)).toBeTruthy();
     // What was sent stays what was sent, whatever is typed after.
     await act(async () => store.editItem(store.getState().data.items[0].id, { unitCents: 9000 }));
-    expect(view.getByText('Sent: $80.00 for Mrs Patel')).toBeTruthy();
+    expect(view.getByText(`Sent: ${EIGHTY} for Mrs Patel`)).toBeTruthy();
     await press(view, 'Mark paid');
     expect(status(id)).toBe('PAID');
     expect(view.queryByText(/^Sent: /)).toBeNull();
@@ -338,7 +345,7 @@ describe('once it is sent', () => {
       for (const id of [a, b, pounds, estimate]) store.setStatus(id, 'SENT');
       store.setStatus(paid, 'PAID');
     });
-    expect(view.getByText(/^Not marked paid yet: /).props.children).toBe('Not marked paid yet: £50.00 + $92.50 (1 overdue)');
+    expect(view.getByText(/^Not marked paid yet: /).props.children).toBe(`Not marked paid yet: ${format(5000, 'GBP')} + ${format(9250, 'USD')} (1 overdue)`);
   });
 });
 

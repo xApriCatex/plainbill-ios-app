@@ -30,6 +30,9 @@ def check(flow, root, state):
             fail(f'{what}: got {got!r}')
         out.append(f'Saved file: {what} (ok)')
 
+    if flow.startswith('06-'):
+        state = {}  # this flow starts on a wiped phone: a new person, with no record from the flows before
+
     files = [p for p in root.rglob('plainbill.json') if p.is_file()]
     if not files:
         fail('no plainbill.json in the app container')
@@ -40,6 +43,9 @@ def check(flow, root, state):
     clients = {c['id']: c['name'] for c in data.get('clients', [])}
     items = data.get('items', [])
     name = data.get('business', {}).get('name')
+
+    rates = [p for p in root.rglob('rate.json') if p.is_file()]
+    rate = json.loads(rates[0].read_text(encoding='utf-8')) if rates else {}
 
     def lines(num):
         d = docs[num]
@@ -111,6 +117,27 @@ def check(flow, root, state):
         bdocs = {d['number']: d['id'] for d in back.get('docs', [])} if isinstance(back, dict) else {}
         want = {n: d['id'] for n, d in docs.items()}
         need(bdocs == want, 'backup holds every document under its own id', bdocs)
+    elif flow.startswith('06-'):
+        # Two things a new person tries, neither of which may cost anything: sending an empty invoice, and looking first.
+        need(list(docs) == ['INV-0001'], 'one document, INV-0001', list(docs))
+        need(docs['INV-0001']['status'] == 'DRAFT', 'INV-0001 still a draft after the preview', docs['INV-0001']['status'])
+        need(lines('INV-0001') == [('Reglaze window', 1000, 8000)], 'its line: Reglaze window, 80.00', lines('INV-0001'))
+        need(data.get('sent') == [], 'no free send used', data.get('sent'))
+        need(not rate, 'nothing counted towards the rating prompt', rate)
+        need(name == '', 'no name typed yet', name)
+        pdfs = [p for p in root.rglob('*.pdf') if 'INV-0001' in p.name]
+        need(bool(pdfs) and pdfs[0].read_bytes()[:4] == b'%PDF', 'the preview made a real PDF', [p.name for p in pdfs])
+    elif flow.startswith('07-'):
+        need(name == 'Oak Lane Glazing', 'the name typed at the first send is kept', name)
+        need(docs['INV-0001']['status'] == 'PAID', 'INV-0001 marked paid', docs['INV-0001']['status'])
+        sent = data.get('sent') or []
+        need(len(sent) == 1 and sent[0].endswith(':INV-0001'), 'one free send used', sent)
+        names = [p.name for p in root.rglob('*.pdf')]
+        need(any('INV-0001 Oak Lane Glazing' in n for n in names), 'the PDF that was sent carries the name', names)
+        # Whether the prompt was asked for depends on how long the Mac's phone took, so it is printed, not required. Asked
+        # for more than once is a fault.
+        asked = rate.get('asked')
+        need(rate.get('sends') == 1 and asked in ([], [1]), f'one send counted; rating prompt asked for at sends {asked}', rate)
     else:
         fail(f'no stored-data check for flow {flow} (add one to check_data.py)')
 

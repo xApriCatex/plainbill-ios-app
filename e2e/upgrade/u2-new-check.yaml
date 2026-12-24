@@ -12,6 +12,8 @@ name: The updated app shows what the old version saved
     timeout: 120000
 - assertVisible: "Mrs Patel, INV-0001, \\$275\\.00, Sent"
 - assertVisible: "1 of 3 free invoices sent this month\\..*"
+# New in 1.2.0: what the old version left sent and unpaid is added up, and the invoice offers Mark paid (not tapped here).
+- assertVisible: "Not marked paid yet: \\$275\\.00"
 - takeScreenshot: u2-invoices-after-update
 - tapOn: "Estimates"
 - extendedWaitUntil:
@@ -26,5 +28,6 @@ name: The updated app shows what the old version saved
     visible: "Client, Mrs Patel"
     timeout: 15000
 - assertVisible: "\\$250\\.00"
+- assertVisible: "Mark paid"
 - takeScreenshot: u2-invoice-after-update
 - stopApp

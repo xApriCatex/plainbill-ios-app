@@ -1,0 +1,54 @@
+# A new person on a wiped phone who does things out of order (1.2.0): Send PDF on an empty invoice is stopped with what to
+# do, and costs nothing; then one line is typed and Preview shows the finished PDF, which has no name on it yet and says so.
+# Looking sends nothing: after a restart the invoice is a draft and no free send is used. run.sh reads the same from the
+# saved file, and check_shots.py checks that the PDF was really drawn. Runs after the flows that carry one phone's data on.
+appId: app.plainbill
+name: Nothing empty is sent, and looking first is free
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "No invoices yet\\. Tap New invoice to write your first one\\."
+    timeout: 120000
+- tapOn: "New invoice"
+- extendedWaitUntil:
+    visible: "Choose a client"
+    timeout: 15000
+- tapOn: "Send PDF"
+- extendedWaitUntil:
+    visible: "There is nothing on INV-0001 yet\\. Write what you did and the price, then send it\\."
+    timeout: 15000
+- takeScreenshot: 15-nothing-to-send
+- tapOn: "OK"
+- assertVisible: "Draft"
+- tapOn: "What you did or sold"
+- inputText: "Reglaze window"
+- tapOn:
+    text: "Price"
+    index: 1
+    retryTapIfNoChange: false
+- inputText: "80"
+- extendedWaitUntil:
+    visible: "\\$80\\.00"
+    timeout: 10000
+# The keyboard covers the buttons at the bottom; scrolling the page puts it away, as a person would.
+- scroll
+- tapOn: "Preview"
+- extendedWaitUntil:
+    visible: "This is what your client gets\\. Nothing is sent yet\\."
+    timeout: 30000
+- assertVisible: "Your name is missing from it\\. Add it"
+- waitForAnimationToEnd:
+    timeout: 20000
+- assertNotVisible: "Make it again"
+- takeScreenshot: 16-preview
+- stopApp
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "No client, INV-0001, \\$80\\.00, Draft"
+    timeout: 60000
+- assertVisible: "0 of 3 free invoices sent this month\\..*"
+- assertNotVisible: "Not marked paid yet.*"

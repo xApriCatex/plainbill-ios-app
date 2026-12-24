@@ -1,0 +1,77 @@
+# The first real send (1.2.0), from the preview: the name is asked for once, goes on the PDF and is kept; the invoice then
+# says what was sent and what to do next; the list adds up what is not marked paid; Mark paid is one tap. run.sh then reads
+# the saved file: the name, INV-0001 paid, one free send used, one send counted for the rating prompt. Runs after 06.
+appId: app.plainbill
+name: The first send, its name and what comes next
+---
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "No client, INV-0001, \\$80\\.00, Draft"
+    timeout: 60000
+- tapOn: "No client, INV-0001, .*"
+- extendedWaitUntil:
+    visible: "Preview"
+    timeout: 15000
+- tapOn: "Preview"
+- extendedWaitUntil:
+    visible: "This is what your client gets\\. Nothing is sent yet\\."
+    timeout: 30000
+- tapOn: "Send PDF"
+- extendedWaitUntil:
+    visible: "What name goes on it\\?"
+    timeout: 15000
+- inputText: "Oak Lane Glazing"
+- takeScreenshot: 17-name
+- tapOn: "Add and send"
+# The share sheet, as in flow 03: Copy is the first round button of its bottom row (APP-CHECKLIST 43fn).
+- extendedWaitUntil:
+    visible:
+      text: "(?-i)Copy"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn:
+    point: "18%,90%"
+# Apple's rating question may come here, over the sent invoice, as in flow 03.
+- extendedWaitUntil:
+    visible: "Enjoying Plainbill\\?"
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+- extendedWaitUntil:
+    visible: "Sent: \\$80\\.00"
+    timeout: 20000
+- assertVisible: "Due .* When the money comes in, tap Mark paid\\."
+- assertVisible: "Invoice INV-0001"
+- takeScreenshot: 18-sent-next
+- stopApp
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "No client, INV-0001, \\$80\\.00, Sent"
+    timeout: 60000
+- assertVisible: "Not marked paid yet: \\$80\\.00"
+- assertVisible: "1 of 3 free invoices sent this month\\..*"
+- assertNotVisible: "Add your business name.*"
+- takeScreenshot: 19-unpaid
+- tapOn: "No client, INV-0001, .*"
+- extendedWaitUntil:
+    visible: "Not marked paid yet"
+    timeout: 15000
+- tapOn:
+    id: "mark-paid"
+- extendedWaitUntil:
+    visible: "Paid"
+    timeout: 15000
+- assertNotVisible: "Not marked paid yet"
+- stopApp
+- launchApp
+- runFlow: ../common/cancel-apple.yaml
+- extendedWaitUntil:
+    visible: "No client, INV-0001, \\$80\\.00, Paid"
+    timeout: 60000
+- assertNotVisible: "Not marked paid yet.*"

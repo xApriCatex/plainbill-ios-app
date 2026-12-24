@@ -110,12 +110,13 @@ lock() {
 
 # The checker judges hand-made samples first, including ones that must fail (APP-CHECKLIST 43ad).
 python3 "$HERE/test_check_data.py" || { echo "ROBOT RUN FAILED: check_data.py misjudged its samples"; exit 1; }
+python3 "$HERE/check_shots.py" --selftest || { echo "ROBOT RUN FAILED: check_shots.py misjudged its samples"; exit 1; }
 python3 "$HERE/scan_log.py" --selftest || { echo "ROBOT RUN FAILED: scan_log.py misjudged its samples"; exit 1; }
 
 # The flows, in order (APP-CHECKLIST 43ag): every one must exist and run, and a flow file not in this list fails
 # the run, so a deleted or added flow can never vanish or slip in silently. check_data.py fails a flow it has no
 # check for.
-FLOWS="01-first-run 02-invoice 03-send-pdf 04-estimate-to-invoice 04b-save-refused 04c-save-catches-up 04d-delete-kept 05-unlimited-and-backup"
+FLOWS="01-first-run 02-invoice 03-send-pdf 04-estimate-to-invoice 04b-save-refused 04c-save-catches-up 04d-delete-kept 05-unlimited-and-backup 06-look-first 07-first-send"
 FAILED=0
 rm -f "$OUT/ids.json"  # each run ties documents to their ids from scratch
 for X in "$HERE"/flows/*.yaml; do
@@ -190,7 +191,7 @@ if ! xcrun simctl spawn "$UDID" log show --start "$RUN_STARTED" --style compact 
 fi
 grep -n -i -E "fatal|exception|crash" "$OUT/app.log" | tail -40 || true
 if [ ! -s "$OUT/app.log" ]; then echo "FAILED: the app log could not be read"; FAILED=1
-else python3 "$HERE/scan_log.py" "$OUT/app.log" "Bright Sparks Electrical" "Mrs Patel" "Rewire kitchen" Quillfern || FAILED=1; fi
+else python3 "$HERE/scan_log.py" "$OUT/app.log" "Bright Sparks Electrical" "Mrs Patel" "Rewire kitchen" Quillfern "Reglaze window" "Oak Lane Glazing" || FAILED=1; fi
 # Crash reports written since this run began (they can land a few seconds late).
 sleep 5
 CRASHES="$(find "$HOME/Library/Logs/DiagnosticReports" -type f -newer "$OUT/.started" -iname "*$NAME*" 2>/dev/null)"

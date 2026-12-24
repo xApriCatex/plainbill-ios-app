@@ -17,6 +17,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({}),
   useFocusEffect: (run: () => void) => jest.requireActual<typeof import('react')>('react').useEffect(run, [run]),
 }));
+jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@/lib/storage', () => ({ readText: async () => null, writeText: async () => {}, readSecret: async () => null, writeSecret: async () => true }));
 jest.mock('@/lib/files', () => ({ logoSrc: () => null, logoDataUri: async () => null }));

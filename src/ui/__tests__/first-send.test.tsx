@@ -13,6 +13,7 @@ import { afterSend } from '@/lib/rate';
 import { sentThisSession } from '@/lib/send';
 import * as store from '@/lib/store';
 
+import * as big from '../bigText';
 import { DocMenu } from '../HeaderButtons';
 import { handOver, takeSent } from '../useSendPdf';
 
@@ -427,7 +428,7 @@ describe('once it is sent', () => {
     const to = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: (o: object) => void }, 'scrollTo');
     mockHeader = 116;
     write();
-    store.updateBusiness({ name: 'Oak Lane' });
+    store.editBusiness({ name: 'Oak Lane' });
     const view = await render(<Document />);
     await press(view, 'Send PDF');
     expect(view.getByText(`Sent: ${EIGHTY}`)).toBeTruthy();
@@ -439,13 +440,17 @@ describe('once it is sent', () => {
   });
 
   // On the phone a row that may wrap takes the whole width of the bar: the total beside it was gone (same run).
-  it('the total keeps its place beside the two buttons: their row wraps only when it stands under the total', async () => {
-    write();
-    const view = await render(<Document />);
-    const row = view.getByRole('button', { name: 'Send PDF' }).parent!;
-    expect(StyleSheet.flatten(row.props.style)).toMatchObject({ flexDirection: 'row' });
-    expect(StyleSheet.flatten(row.props.style).flexWrap).toBeUndefined();
-  });
+  it.each([[false, 'row', undefined], [true, 'column', 'wrap']] as const)(
+    'the total keeps its place in the bar with the two buttons (large text: %s)', async (large, bar, wrap) => {
+      const text = jest.spyOn(big, 'useBigText').mockReturnValue(large);
+      write();
+      const view = await render(<Document />);
+      const buttons = view.getByRole('button', { name: 'Send PDF' }).parent!;
+      const [inBar, inRow] = [buttons.parent!, buttons].map(n => StyleSheet.flatten(n.props.style));
+      expect([inBar.position, inBar.flexDirection]).toEqual(['absolute', bar]);
+      expect([inRow.flexDirection, inRow.flexWrap]).toEqual(['row', wrap]);
+      text.mockRestore();
+    });
 
   it('Mark paid stops at a red field', async () => {
     const id = write();

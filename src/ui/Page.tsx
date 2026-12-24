@@ -5,7 +5,7 @@ import { View } from 'react-native';
 const WIDTH = 794; // an A4 page in the browser's pixels
 const MARGIN = 64; // what the printer puts round it
 
-export function Page({ uri }: { uri: string }) {
+export function Page({ uri }: { uri: string; onFailed: () => void }) {
   const [box, setBox] = useState({ width: 0, height: 0 });
   const scale = box.width / WIDTH;
   return (

@@ -22,7 +22,7 @@ import { SaveNote } from '@/ui/SaveNote';
 import { SentCard, sentWords } from '@/ui/SentCard';
 import { StatusLabel } from '@/ui/StatusLabel';
 import { haptic, useColors } from '@/ui/theme';
-import { takeSent, useSendPdf } from '@/ui/useSendPdf';
+import { takeSent, useSendPdf, useVisit } from '@/ui/useSendPdf';
 import { useBigText } from '@/ui/bigText';
 import { est, Tax } from '@/lib/words';
 import { afterSend } from '@/lib/rate';
@@ -95,7 +95,7 @@ export default function DocScreen() {
 
   // Once a PDF has gone, from here or from its preview: shown at the top, and the rating prompt may follow while the
   // person is still looking at it.
-  const visit = useRef(0); // moves on each time the page is left or comes back, so a moment never outlives its visit
+  const visit = useVisit(); // the rating prompt never outlives the visit the card was shown in
   const celebrate = useCallback(
     (r: Outcome) => {
       touched.current = true;
@@ -110,17 +110,13 @@ export default function DocScreen() {
       const now = visit.current;
       void afterSend(!r.partial, () => visit.current === now && stillGood(id, era));
     },
-    [id, era],
+    [id, era, visit],
   );
-  const { send, sending } = useSendPdf(id, era, celebrate);
+  const { send, sending } = useSendPdf(id, era, visit, celebrate);
   useFocusEffect(
     useCallback(() => {
-      visit.current++;
       const r = takeSent(id, era);
       if (r) celebrate(r);
-      return () => {
-        visit.current++;
-      };
     }, [id, era, celebrate]),
   );
 

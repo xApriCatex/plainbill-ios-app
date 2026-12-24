@@ -4,9 +4,14 @@ import { useRef } from 'react';
 
 import { useColors } from './theme';
 
-export function Page({ uri }: { uri: string }) {
+/** Dying again this soon after being drawn again is not the phone tidying up while Plainbill was away: it can't draw it. */
+const AGAIN_MS = 10_000;
+
+/** [onFailed]: the page can't be drawn. The view says only that its drawing process died, never that a file did not open. */
+export function Page({ uri, onFailed }: { uri: string; onFailed: () => void }) {
   const c = useColors();
   const view = useRef<DomWebViewRef>(null);
+  const died = useRef(-Infinity);
   return (
     <DomWebView
       ref={view}
@@ -14,7 +19,13 @@ export function Page({ uri }: { uri: string }) {
       source={{ uri }}
       contentInsetAdjustmentBehavior="never"
       // The phone can take the page's memory back while Plainbill is away; it is drawn again, never left white.
-      onContentProcessDidTerminate={() => view.current?.reload()}
+      onContentProcessDidTerminate={() => {
+        const now = performance.now();
+        const again = now - died.current < AGAIN_MS;
+        died.current = now;
+        if (again) onFailed();
+        else view.current?.reload();
+      }}
       style={{ flex: 1, backgroundColor: c.photoBg }}
     />
   );

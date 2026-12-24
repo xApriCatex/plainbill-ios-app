@@ -18,18 +18,22 @@ import { isUnlimited } from './unlock';
  *  [partial]: it was sent, but damaged records may be missing from it, or it comes to nothing. */
 export type Outcome = { result: 'sent' | 'closed' | 'limit' | 'failed'; message?: string; unsaved?: boolean; partial?: boolean };
 
+const NOT_READ = 'Plainbill could not read your saved data, so no file was made.';
+const NONE_READ = 'Plainbill could not read any records for this file, so nothing was made.';
+
+/** A line with something on it whose numbers are whole, on [docId] or anywhere. */
+const figuresIn = (data: Data, docId?: number) =>
+  data.items.some(i => (docId === undefined || i.docId === docId) && !i.review && !blankLine(i));
+
 // Ask before rendering or writing anything. A dismissed home notice is not consent.
 async function complete(kind: 'PDF' | 'backup' | 'spreadsheet', docId?: number): Promise<Outcome | null> {
   const { data, loadFailed, era } = getState();
   const count = damagedRecords();
-  if (loadFailed) return { result: 'failed', message: 'Plainbill could not read your saved data, so no file was made.' };
+  if (loadFailed) return { result: 'failed', message: NOT_READ };
   if (!count) return null;
-  const figures = data.items.some(i => (docId === undefined || i.docId === docId) && !i.review && !blankLine(i));
   const details = data.clients.some(c => c.name || c.email || c.phone || c.address) ||
     data.business.name || data.business.email || data.business.address || data.business.phone;
-  if (!figures && !(kind === 'backup' && details)) {
-    return { result: 'failed', message: 'Plainbill could not read any records for this file, so nothing was made.' };
-  }
+  if (!figuresIn(data, docId) && !(kind === 'backup' && details)) return { result: 'failed', message: NONE_READ };
   const yes = await confirm(`Make the ${kind}?`,
     `${count} saved record${count === 1 ? ' was' : 's were'} damaged, so this ${kind} may be incomplete.`, 'Continue');
   if (!yes || era !== getState().era || data !== getState().data) return { result: 'closed' };
@@ -54,20 +58,25 @@ const why = (e: unknown, fallback: string) => `${fallback} ${errorWords(e)}`;
 /** Ids of documents whose PDF has left the phone this session: those are never thrown away as empty. */
 export const sentThisSession = new Set<number>();
 
+const emptyDraft = (data: Data, doc: Doc) => doc.status === 'DRAFT' && nothingOn(doc, data.items, data.business);
+
+/** Why no true PDF of it can be made, to send or to look at: a field in red, or a number lost in a damaged file. */
+function unfit(data: Data, docId: number): string | null {
+  const red = invalidReason(docId);
+  if (red) return red;
+  return data.items.some(i => i.docId === docId && i.review)
+    ? 'A line on this document lost its price or quantity in a damaged file. Check the marked lines, then send it.'
+    : null;
+}
+
 /** Why this document cannot be made into a PDF to send yet; null when it can. An empty draft would cost a free send. */
 export function notReady(docId: number): string | null {
   const { data } = getState();
   const doc = data.docs.find(d => d.id === docId);
   if (!doc) return 'This document is gone.';
-  const red = invalidReason(docId);
-  if (red) return red;
-  if (data.items.some(i => i.docId === docId && i.review)) {
-    return 'A line on this document lost its price or quantity in a damaged file. Check the marked lines, then send it.';
-  }
-  if (doc.status === 'DRAFT' && nothingOn(doc, data.items, data.business)) {
-    return `There is nothing on ${doc.number} yet. Write what you did and the price, then send it.`;
-  }
-  return null;
+  const stop = unfit(data, docId);
+  if (stop) return stop;
+  return emptyDraft(data, doc) ? `There is nothing on ${doc.number} yet. Write what you did and the price, then send it.` : null;
 }
 
 /** The one place a document becomes a PDF, so what is looked at first is what is sent. */
@@ -76,14 +85,16 @@ const makePdf = async (data: Data, doc: Doc) =>
 
 export const PREVIEW_MS = 20_000;
 
-/** The PDF to look at. Nothing leaves the phone, nothing is counted and nothing about the document changes. */
+/** The PDF to look at. Nothing leaves the phone, nothing is counted and nothing about the document changes. What Send
+ *  would refuse is not shown as what the client gets; only an empty draft may be looked at all the same. */
 export async function previewPdf(docId: number, era: number): Promise<{ uri: string } | { message: string }> {
   const { data, era: now, loadFailed } = getState();
   const doc = now === era ? data.docs.find(d => d.id === docId) : undefined;
   if (!doc) return { message: 'This document is gone.' };
-  if (loadFailed) return { message: 'Plainbill could not read your saved data, so no file was made.' };
-  const red = invalidReason(docId);
-  if (red) return { message: red };
+  if (loadFailed) return { message: NOT_READ };
+  const stop = unfit(data, docId);
+  if (stop) return { message: stop };
+  if (damagedRecords() && !figuresIn(data, docId) && !emptyDraft(data, doc)) return { message: NONE_READ };
   try {
     return { uri: await within(makePdf(data, doc), PREVIEW_MS) };
   } catch (e) {

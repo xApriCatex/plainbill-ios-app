@@ -1,22 +1,33 @@
 // The Send PDF button, on the document and on its preview: what is checked first, and what is said for each way it ends.
-import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useRef, useState, type RefObject } from 'react';
 
 import { invalidReason } from '@/lib/invalid';
-import { notReady, sendPdf, type Outcome } from '@/lib/send';
+import { issued } from '@/lib/model';
+import { afterSend, everSent } from '@/lib/rate';
+import { notReady, sendPdf, sentThisSession, type Outcome } from '@/lib/send';
+import { counted } from '@/lib/sends';
 import * as store from '@/lib/store';
 import { getState } from '@/lib/store';
 
 import { askText, notify } from './ask';
 import { haptic } from './theme';
 
+/** Whether a PDF has really gone out before: this session, by the phone's own count of them, or by a free send counted for
+ *  a document in this book (a backup from another phone). A document marked Sent or Paid by hand is not one. */
+async function sentBefore(): Promise<boolean> {
+  const { data, sent } = getState();
+  return sentThisSession.size > 0 || data.docs.some(d => issued(d) && counted(sent, d.number)) || store.within(everSent()).catch(() => true);
+}
+
 /**
- * Asked before the very first document goes out, while there is no name to put on it: a client cannot tell who a nameless
+ * Asked before the very first PDF goes out, while there is no name to put on it: a client cannot tell who a nameless
  * invoice is from. False when the person backs out. Anyone who has sent one before has chosen, and is not asked.
  */
 async function named(era: number): Promise<boolean> {
   const { data, loadFailed } = getState();
-  if (loadFailed || data.business.name.trim() || data.docs.some(d => d.status !== 'DRAFT')) return true;
+  if (loadFailed || data.business.name.trim() || (await sentBefore())) return true;
+  if (getState().era !== era) return false;
   const name = await askText(
     'What name goes on it?',
     'Your name or your business name, at the top of this and every PDF. You can change it in My business.',
@@ -54,8 +65,23 @@ async function sendAndSay(id: number, era: number, showLimit: () => void): Promi
   return r.result === 'sent' ? r : null;
 }
 
-/** [era]: the book the screen was opened in. [onSent] runs once the PDF has left the phone. */
-export function useSendPdf(id: number, era: number, onSent: (r: Outcome) => void) {
+/** Moves on each time the screen is left or comes back, so what began in one visit never lands in another. */
+export function useVisit(): RefObject<number> {
+  const visit = useRef(0);
+  useFocusEffect(
+    useCallback(() => {
+      visit.current++;
+      return () => {
+        visit.current++;
+      };
+    }, []),
+  );
+  return visit;
+}
+
+/** [era]: the book the screen was opened in. [onSent] runs once the PDF has left the phone, if the person is still in the
+ *  [visit] they tapped Send in. Anyone who has left stays where they are: the send counts, but nothing is shown or asked. */
+export function useSendPdf(id: number, era: number, visit: RefObject<number>, onSent: (r: Outcome) => void) {
   const router = useRouter();
   const [sending, setSending] = useState(false);
   // Read at the tap (rule 43bw): a second tap that lands before the button has turned grey does nothing.
@@ -64,14 +90,16 @@ export function useSendPdf(id: number, era: number, onSent: (r: Outcome) => void
     if (busy.current) return;
     busy.current = true;
     setSending(true);
+    const tapped = visit.current;
     const showLimit = () => router.push({ pathname: '/unlock', params: { limit: '1' } });
     void sendAndSay(id, era, showLimit)
+      .then(r => {
+        if (r && visit.current === tapped) onSent(r);
+        else if (r && !r.unsaved) void afterSend(false);
+      })
       .finally(() => {
         busy.current = false;
         setSending(false);
-      })
-      .then(r => {
-        if (r) onSent(r);
       });
   };
   return { send, sending };

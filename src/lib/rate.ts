@@ -42,6 +42,9 @@ async function read(): Promise<Note | null> {
   }
 }
 
+/** Whether a PDF has ever left this phone. A note that can't be read still says one has: only a send ever writes it. */
+export const everSent = async (): Promise<boolean> => (await read())?.sends !== 0;
+
 /** False when the phone would not keep it. Nothing is held in memory instead, so what is saved is all that counts. */
 const write = (n: Note): Promise<boolean> =>
   writeText(FILE, JSON.stringify(n)).then(

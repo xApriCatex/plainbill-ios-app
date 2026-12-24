@@ -50,6 +50,8 @@ let unarchived: string | null = null;
 export function damagedRecords() {
   return affected + state.data.items.filter(i => i.review).length;
 }
+/** Those repaired or left out: unlike a line marked for review, nothing on a document shows where they were. */
+export const lostRecords = () => affected;
 
 // Keep the legacy first slot. Numbered originals are included in readAside's logo sweep.
 async function keepOriginal(raw: string) {

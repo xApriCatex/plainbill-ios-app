@@ -42,6 +42,7 @@ jest.mock('@/lib/store', () => ({
   getState: () => mockState,
   within: (work: Promise<unknown>) => work,
   lostRecords: () => 0,
+  damagedRecords: () => 0,
   leaveClient: (...args: unknown[]) => mockLeaveClient(...args),
   setClient: (...args: unknown[]) => mockSetClient(...args),
   editClient: (...args: unknown[]) => mockEditClient(...args),

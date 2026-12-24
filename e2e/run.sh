@@ -1,7 +1,7 @@
 #!/bin/bash
 # Robot run of the real Plainbill on a simulated iPhone (App Pipeline/PLAYBOOK-qa.md).
 #   e2e/run.sh <path to the built .app> [output folder]
-# Needs: Xcode, Maestro on PATH, python3 with Pillow.
+# Needs: Xcode, Maestro on PATH, python3 with Pillow and pypdf.
 set -uo pipefail
 RUN_STARTED="$(date '+%Y-%m-%d %H:%M:%S')"  # the app log is read from here, however long the run takes
 APP="$1"
@@ -89,6 +89,8 @@ check_data() {
   local DATA
   for _ in $(seq 1 10); do
     DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)"
+    # The PDFs of the first send are kept with the run's files, to look at.
+    case "$1" in 07-*) mkdir -p "$OUT/$1-pdfs"; cp -Rp "$DATA/Library/Caches/share/." "$OUT/$1-pdfs/" 2>/dev/null || true ;; esac
     if [ -n "$DATA" ] && python3 "$HERE/check_data.py" "$1" "$DATA" "$OUT/ids.json" > "$OUT/$1-data.txt" 2>&1; then
       cat "$OUT/$1-data.txt"; return 0
     fi

@@ -1,6 +1,7 @@
 # The first real send (1.2.0), from the preview: the name is asked for once, goes on the PDF and is kept; the invoice then
 # says what was sent and what to do next; the list adds up what is not marked paid; Mark paid is one tap. run.sh then reads
-# the saved file: the name, INV-0001 paid, one free send used, one send counted for the rating prompt. Runs after 06.
+# the saved file (INV-0001 paid, one free send used, one send counted, the rating request made) and the name printed inside
+# the PDF that was sent. Runs after 06.
 appId: app.plainbill
 name: The first send, its name and what comes next
 ---

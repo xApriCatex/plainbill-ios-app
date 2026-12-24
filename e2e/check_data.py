@@ -12,9 +12,19 @@ import json
 import sys
 from pathlib import Path
 
+from pypdf import PdfReader
+
 
 class Fail(Exception):
     pass
+
+
+def printed(pdf):
+    """The words printed inside a PDF. Spaces are left out: a PDF keeps where words stand, not what is between them."""
+    try:
+        return ''.join(''.join(page.extract_text() for page in PdfReader(str(pdf)).pages).split())
+    except Exception as e:
+        raise Fail(f'{pdf.name} could not be read: {e!r}')
 
 
 def check(flow, root, state):
@@ -47,6 +57,12 @@ def check(flow, root, state):
     rates = [p for p in root.rglob('rate.json') if p.is_file()]
     rate = json.loads(rates[0].read_text(encoding='utf-8')) if rates else {}
 
+    # A good send is followed by Apple's rating request. The app notes one only when it was really asked for, so a send
+    # with none noted means the request that should have come never came. 1.1.1 (the upgrade run) notes the count alone.
+    def one_send_one_request(old_ok=False):
+        need(rate in [{'sends': 1, 'asked': [1]}] + ([{'sends': 1}] if old_ok else []),
+             'one send counted, and the rating request that belongs to it was made once', rate)
+
     def lines(num):
         d = docs[num]
         return [(i['description'], i['qtyMilli'], i['unitCents']) for i in items if i['docId'] == d['id']]
@@ -78,6 +94,7 @@ def check(flow, root, state):
         pdfs = [p for p in root.rglob('*.pdf') if 'INV-0001' in p.name]
         need(bool(pdfs) and pdfs[0].read_bytes()[:4] == b'%PDF', 'a real PDF named for INV-0001 was shared',
              [p.name for p in pdfs])
+        one_send_one_request(old_ok=True)
     elif flow.startswith('04-'):
         need(set(docs) == {'INV-0001', 'INV-0002', 'EST-0001'}, 'three documents', sorted(docs))
         est, inv = docs['EST-0001'], docs['INV-0002']
@@ -132,12 +149,13 @@ def check(flow, root, state):
         need(docs['INV-0001']['status'] == 'PAID', 'INV-0001 marked paid', docs['INV-0001']['status'])
         sent = data.get('sent') or []
         need(len(sent) == 1 and sent[0].endswith(':INV-0001'), 'one free send used', sent)
-        names = [p.name for p in root.rglob('*.pdf')]
-        need(any('INV-0001 Oak Lane Glazing' in n for n in names), 'the PDF that was sent carries the name', names)
-        # Whether the prompt was asked for depends on how long the Mac's phone took, so it is printed, not required. Asked
-        # for more than once is a fault.
-        asked = rate.get('asked')
-        need(rate.get('sends') == 1 and asked in ([], [1]), f'one send counted; rating prompt asked for at sends {asked}', rate)
+        # The preview made PDFs too, without the name: the one that was sent is the last one made.
+        pdfs = sorted(root.rglob('*.pdf'), key=lambda p: p.stat().st_mtime_ns)
+        need(bool(pdfs), 'a PDF was made', pdfs)
+        words = printed(pdfs[-1])
+        need(all(w in words for w in ('OakLaneGlazing', 'INV-0001', 'Reglazewindow', '$80.00')),
+             'printed inside the PDF that was sent: the name, INV-0001, its line and $80.00', words[:300])
+        one_send_one_request()
     else:
         fail(f'no stored-data check for flow {flow} (add one to check_data.py)')
 

@@ -6,6 +6,7 @@ plus samples that must fail. A checker written against an imagined shape is caug
 """
 import copy
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -58,8 +59,29 @@ def backup_of(data):
             'items': data['items']}
 
 
+def pdf_of(words):
+    """A one-page PDF with [words] printed on it."""
+    page = b'BT /F1 12 Tf 40 700 Td (' + words.encode('ascii') + b') Tj ET'
+    parts = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+             b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+             b'<< /Length %d >>\nstream\n%s\nendstream' % (len(page), page),
+             b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']
+    out, at = b'%PDF-1.4\n', []
+    for n, part in enumerate(parts, 1):
+        at.append(len(out))
+        out += b'%d 0 obj\n%s\nendobj\n' % (n, part)
+    table = b''.join(b'%010d 00000 n \n' % a for a in at)
+    return out + b'xref\n0 6\n0000000000 65535 f \n' + table + b'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % len(out)
+
+
+NAMELESS = 'INVOICE No. INV-0001 Reglaze window 1 $80.00 $80.00 Total $80.00'
+NAMED = 'Oak Lane Glazing ' + NAMELESS
+
+
 def make(root, flow, data):
-    rate = data.pop('rate', {'sends': 1, 'asked': [1]} if flow.startswith('07') else None)
+    # Nothing is sent before 03, nor by the new person of 06.
+    rate = data.pop('rate', None if flow[:2] in ('01', '02', '06') else {'sends': 1, 'asked': [1]})
+    pdfs = data.pop('pdfs', [NAMELESS, NAMED] if flow.startswith('07') else [NAMELESS])
     docs = root / 'Documents'
     docs.mkdir(parents=True, exist_ok=True)
     (docs / 'plainbill.json').write_text(json.dumps(data), encoding='utf-8')
@@ -68,8 +90,13 @@ def make(root, flow, data):
     if rate is not None:
         (docs / 'rate.json').write_text(json.dumps(rate), encoding='utf-8')
     if flow >= '03':
+        # Every PDF is named for the business as it is now, whatever is printed inside, each in its own folder as the app does.
         named = f"Invoice INV-0001 {data['business']['name']}".strip()
-        (cache / f'{named}.pdf').write_bytes(b'%PDF-1.4 sample')
+        for n, words in enumerate(pdfs):
+            pdf = cache / 'share' / str(9 - n) / f'{named}.pdf'  # folder order is not the order they were made in
+            pdf.parent.mkdir(parents=True)
+            pdf.write_bytes(pdf_of(words))
+            os.utime(pdf, (1_700_000_000 + n, 1_700_000_000 + n))
     if flow.startswith('05'):
         (cache / 'Plainbill backup 2026-11-18.json').write_text(json.dumps(backup_of(data)), encoding='utf-8')
 
@@ -150,6 +177,34 @@ def asked_twice(d):
     d['rate'] = {'sends': 1, 'asked': [1, 1]}
 
 
+def never_asked(d):
+    d['rate'] = {'sends': 1, 'asked': []}
+
+
+def no_send_noted(d):
+    d['rate'] = None
+
+
+def by_111(d):  # the upgrade run: 1.1.1 made the first send, and it notes the count alone
+    d['rate'] = {'sends': 1}
+
+
+def name_only_on_the_file(d):
+    d['pdfs'] = [NAMELESS, NAMELESS]
+
+
+def name_only_on_an_earlier_pdf(d):
+    d['pdfs'] = [NAMED, NAMELESS]
+
+
+def another_total(d):
+    d['pdfs'] = [NAMELESS, NAMED.replace('$80.00', '$0.00')]
+
+
+def no_pdf(d):
+    d['pdfs'] = []
+
+
 CASES = [
     ('a preview that marks it sent fails', ALL, ('06-look-first', preview_sent_it), False),
     ('a preview that costs a free send fails', ALL, ('06-look-first', preview_cost_a_send), False),
@@ -157,6 +212,15 @@ CASES = [
     ('a phone that was not wiped fails', ALL, ('06-look-first', old_person_still_there), False),
     ('a name asked for and then lost fails', ALL, ('07-first-send', name_lost), False),
     ('a prompt asked for twice for one send fails', ALL, ('07-first-send', asked_twice), False),
+    ('a prompt that never came fails', ALL, ('07-first-send', never_asked), False),
+    ('a send that was never noted fails', ALL, ('07-first-send', no_send_noted), False),
+    ('a prompt that never came at the first send fails', ALL, ('03-send-pdf', never_asked), False),
+    ('the first send made by 1.1.1 passes', ALL, ('03-send-pdf', by_111), True),
+    ('a send noted as 1.1.1 did, by this version, fails', ALL, ('07-first-send', by_111), False),
+    ('a name on the file but not inside it fails', ALL, ('07-first-send', name_only_on_the_file), False),
+    ('a name only inside an earlier PDF fails', ALL, ('07-first-send', name_only_on_an_earlier_pdf), False),
+    ('a PDF with another total fails', ALL, ('07-first-send', another_total), False),
+    ('no PDF at all fails', ALL, ('07-first-send', no_pdf), False),
     ('every flow on what the app really saves passes', ALL, None, True),
     ('INV-0002 replaced under the same number fails', ALL, ('04c-save-catches-up', swap_ids), False),
     ('a duplicated line on INV-0001 fails', ALL, ('04-estimate-to-invoice', dup_line), False),

@@ -34,9 +34,10 @@ name: The first send, its name and what comes next
 - tapOn:
     point: "18%,90%"
 # Apple's rating question may come here, over the sent invoice, as in flow 03.
+# It is a program of Apple's that has to start first: 28 seconds on a slow Mac (Cratebox, run 51534661864).
 - extendedWaitUntil:
     visible: "Enjoying Plainbill\\?"
-    timeout: 15000
+    timeout: 90000
     optional: true
 - runFlow:
     when:

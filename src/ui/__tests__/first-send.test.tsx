@@ -1,6 +1,7 @@
 // The first five minutes (1.2.0): looking at the PDF is free, nothing empty or nameless goes out by accident, a sent document
 // says what to do next, and the rating prompt is asked for only on the back of a good send.
 import { act, fireEvent, render } from '@testing-library/react-native';
+import { Platform, ScrollView, StyleSheet } from 'react-native';
 
 import Home from '@/app/index';
 import Document from '@/app/doc/[id]';
@@ -41,7 +42,8 @@ jest.mock('expo-router', () => ({
       };
     }, [run]),
 }));
-jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
+let mockHeader = 0;
+jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => mockHeader }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 
 const mockFiles: Record<string, string> = {};
@@ -119,6 +121,7 @@ beforeEach(async () => {
   for (const k of Object.keys(mockFiles)) delete mockFiles[k];
   mockSaveFails = false;
   mockUnread = false;
+  mockHeader = 0;
   takeSent(0, 0);
   sentThisSession.clear();
   await open(empty());
@@ -416,6 +419,32 @@ describe('once it is sent', () => {
     await press(view, 'Mark paid');
     expect(status(id)).toBe('PAID');
     expect(view.queryByText(/^Sent: /)).toBeNull();
+  });
+
+  // From iOS 26 on the page starts under its header: scrolled to 0, "Sent: $80.00" stayed hidden there (robot run 51556897100).
+  it.each([['27.2', -116], ['26.0', -116], ['18.6', 0]])('on iOS %s the page goes to its real top, where the card can be read', async (version, top) => {
+    const phone = jest.replaceProperty(Platform, 'Version', version);
+    const to = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: (o: object) => void }, 'scrollTo');
+    mockHeader = 116;
+    write();
+    store.updateBusiness({ name: 'Oak Lane' });
+    const view = await render(<Document />);
+    await press(view, 'Send PDF');
+    expect(view.getByText(`Sent: ${EIGHTY}`)).toBeTruthy();
+    expect(to.mock.calls).toEqual([[{ y: top, animated: true }]]);
+    // React Native goes above 0 only when it is told that it may.
+    expect(view.container.queryAll(n => n.type === 'RCTScrollView')[0].props.scrollToOverflowEnabled).toBe(true);
+    to.mockRestore();
+    phone.restore();
+  });
+
+  // On the phone a row that may wrap takes the whole width of the bar: the total beside it was gone (same run).
+  it('the total keeps its place beside the two buttons: their row wraps only when it stands under the total', async () => {
+    write();
+    const view = await render(<Document />);
+    const row = view.getByRole('button', { name: 'Send PDF' }).parent!;
+    expect(StyleSheet.flatten(row.props.style)).toMatchObject({ flexDirection: 'row' });
+    expect(StyleSheet.flatten(row.props.style).flexWrap).toBeUndefined();
   });
 
   it('Mark paid stops at a red field', async () => {

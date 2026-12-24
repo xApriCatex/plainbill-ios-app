@@ -22,6 +22,7 @@ import { SaveNote } from '@/ui/SaveNote';
 import { SentCard, sentWords } from '@/ui/SentCard';
 import { StatusLabel } from '@/ui/StatusLabel';
 import { haptic, useColors } from '@/ui/theme';
+import { usePageTop } from '@/ui/usePageTop';
 import { takeSent, useSendPdf, useVisit } from '@/ui/useSendPdf';
 import { useBigText } from '@/ui/bigText';
 import { est, Tax } from '@/lib/words';
@@ -95,6 +96,7 @@ export default function DocScreen() {
 
   // Once a PDF has gone, from here or from its preview: shown at the top, and the rating prompt may follow while the
   // person is still looking at it.
+  const top = usePageTop();
   const visit = useVisit(); // the rating prompt never outlives the visit the card was shown in
   const celebrate = useCallback(
     (r: Outcome) => {
@@ -105,12 +107,12 @@ export default function DocScreen() {
       haptic.done();
       const words = sentWords(format(docTotals(sent, s.data.items).total, sent.currency), shownClient(sent, s.data.clients)?.name ?? '');
       setJustSent(words);
-      scroll.current?.scrollTo({ y: 0, animated: true });
+      scroll.current?.scrollTo({ y: top, animated: true });
       AccessibilityInfo.announceForAccessibility(words);
       const now = visit.current;
       void afterSend(!r.partial, () => visit.current === now && stillGood(id, era));
     },
-    [id, era, visit],
+    [id, era, visit, top],
   );
   const { send, sending } = useSendPdf(id, era, visit, celebrate);
   useFocusEffect(
@@ -147,6 +149,7 @@ export default function DocScreen() {
       <ScrollView
         ref={scroll}
         contentInsetAdjustmentBehavior="automatic"
+        scrollToOverflowEnabled // for usePageTop
         // The number keyboards have no Done key and cover the Send button: scrolling puts them away.
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
@@ -334,7 +337,7 @@ export default function DocScreen() {
             {money(t.total)}
           </Text>
         </View>
-        <View style={styles.actions}>
+        <View style={[styles.actions, stacked && { flexWrap: 'wrap' }]}>
           <Button label="Preview" kind="secondary" onPress={preview} style={styles.action} />
           <Button label="Send PDF" busy={sending} onPress={send} style={[styles.action, styles.sendAction]} />
         </View>
@@ -512,7 +515,8 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   totalRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  // Never wraps beside the total: on the phone a row that may wrap takes the whole width of the bar, and the total has none left.
+  actions: { flexDirection: 'row', gap: 10 },
   action: { flexGrow: 1, paddingHorizontal: 14 },
   sendAction: { minWidth: 120 },
   total: { fontSize: 22, lineHeight: 28, fontWeight: '700', fontVariant: ['tabular-nums'] },

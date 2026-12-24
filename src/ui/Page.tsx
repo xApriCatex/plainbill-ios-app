@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 const WIDTH = 794; // an A4 page in the browser's pixels
+const MARGIN = 64; // what the printer puts round it
 
 export function Page({ uri }: { uri: string }) {
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -13,7 +14,17 @@ export function Page({ uri }: { uri: string }) {
         <iframe
           title="PDF"
           src={uri}
-          style={{ width: WIDTH, height: box.height / scale, border: 0, background: '#fff', transform: `scale(${scale})`, transformOrigin: '0 0' }}
+          style={{
+            width: WIDTH,
+            height: box.height / scale,
+            flexShrink: 0,
+            boxSizing: 'border-box',
+            padding: MARGIN,
+            border: 0,
+            background: '#fff',
+            transform: `scale(${scale})`,
+            transformOrigin: '0 0',
+          }}
         />
       )}
     </View>

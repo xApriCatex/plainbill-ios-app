@@ -87,7 +87,7 @@ export default function Preview() {
   return (
     <View style={under}>
       {/* At the largest text sizes these words scroll (a warning first), so the page and Send PDF stay on the screen. */}
-      <ScrollView style={styles.words} contentContainerStyle={styles.head}>
+      <ScrollView alwaysBounceVertical={false} style={styles.words} contentContainerStyle={styles.head}>
         <SaveNote />
         <Text style={[styles.body, { color: c.text }]}>
           {doc.status === 'DRAFT' ? 'This is what your client gets. Nothing is sent yet.' : 'This is what your client gets.'}
@@ -100,7 +100,7 @@ export default function Preview() {
         {page.uri ? (
           <Page uri={page.uri} onFailed={() => say(NOT_DRAWN)} />
         ) : page.message ? (
-          <ScrollView contentContainerStyle={styles.said}>
+          <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.said}>
             <Text style={[styles.body, styles.centred, { color: c.text }]}>{page.message}</Text>
             <Button label="Make it again" kind="secondary" onPress={() => void make()} />
           </ScrollView>

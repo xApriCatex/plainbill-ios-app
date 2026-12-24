@@ -182,7 +182,7 @@ export default function BusinessScreen() {
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.wrap}>
       <Text style={[styles.lead, { color: c.muted }]}>This goes at the top of every PDF you send.</Text>
-      <Field label="Business name" value={b.name} onChange={name => edit({ name })} autoCapitalize="words" textContentType="organizationName" />
+      <Field label="Business name" placeholder="Your name or business name" value={b.name} onChange={name => edit({ name })} autoCapitalize="words" textContentType="organizationName" />
       <Field label="Address" multiline value={b.address} onChange={address => edit({ address })} textContentType="fullStreetAddress" />
       <Field
         label="Email"

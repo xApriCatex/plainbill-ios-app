@@ -1221,6 +1221,7 @@ describe('sending and moving phones', () => {
     const send = require('../send') as typeof import('../send');
     await store.init();
     const id = store.createDoc('INV');
+    store.addItem(id, { description: 'Work', unitCents: 100 }); // an empty draft is stopped before the sheet (1.2.0)
     mockShared = false;
     expect((await send.sendPdf(id)).result).toBe('closed');
     expect(store.getState().data.docs.find(d => d.id === id)!.status).toBe('DRAFT');

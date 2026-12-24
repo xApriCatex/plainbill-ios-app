@@ -15,6 +15,19 @@ export function confirm(title: string, message: string, ok: string, destructive 
   );
 }
 
+/** Asks for a line of text: null when cancelled, '' for [without]. [ok] with an empty box asks again. */
+export function askText(title: string, message: string, ok: string, without: string): Promise<string | null> {
+  return new Promise(resolve => {
+    const ask = (): void =>
+      Alert.prompt(title, message, [
+        { text: ok, onPress: (typed?: string): void => (typed?.trim() ? resolve(typed.trim()) : ask()) },
+        { text: without, onPress: () => resolve('') },
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
+      ]);
+    ask();
+  });
+}
+
 export function notify(title: string, message?: string) {
   Alert.alert(title, message);
 }

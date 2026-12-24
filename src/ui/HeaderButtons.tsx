@@ -4,13 +4,13 @@
 import { useRouter } from 'expo-router';
 import { Platform, Pressable, StyleSheet, Text } from 'react-native';
 
-import { invalidReason } from '@/lib/invalid';
 import { docLink, type Status } from '@/lib/model';
 import * as ops from '@/lib/ops';
 import * as store from '@/lib/store';
 import { useStore } from '@/lib/store';
 
 import { choose, confirm, notify } from './ask';
+import { current as asItIs, mark, stoppedByRed, turnIntoInvoice } from './docActions';
 import { Icon } from './Icon';
 import { haptic, useColors } from './theme';
 
@@ -42,12 +42,7 @@ export function DocMenu({ id }: { id: number }) {
   const made = useStore(s => s.data.docs.find(d => d.kind === 'INV' && d.fromEstimateId === id));
   if (!doc) return null;
   const est = doc.kind === 'EST';
-  const current = () => {
-    const s = store.getState();
-    return s.era === era && !s.loadFailed
-      ? s.data.docs.find(d => d.id === id && d.kind === doc.kind && d.number === doc.number)
-      : undefined;
-  };
+  const current = () => asItIs(doc, era);
 
   const open = async () => {
     if (!current()) return;
@@ -63,23 +58,12 @@ export function DocMenu({ id }: { id: number }) {
     const pick = options[i];
     // Marking it sent or paid, turning it into an invoice and copying it all use the saved values: a field still
     // shown in red stops them, with the reason (rule 43df). Mark draft, Open and Delete do not.
-    const usesValues = (i < statuses.length && statuses[i] !== 'DRAFT') || pick === 'Turn into invoice' || pick === 'Duplicate';
-    const red = usesValues ? invalidReason(id) : null;
-    if (red) {
-      haptic.no();
-      notify(red);
-      return;
-    }
-    if (i < statuses.length) {
-      store.setStatus(id, statuses[i]);
-      haptic.decide();
-    } else if (pick === 'Turn into invoice') {
-      const next = store.convertToInvoice(id);
-      if (next != null) router.replace({ pathname: '/doc/[id]', params: docLink(next, store.getState().era) });
-      else if (!store.numbersLeft('INV')) notify('No numbers left', store.NUMBERS_FULL);
-    } else if (made && pick === `Open ${made.number}`) {
+    if (i < statuses.length) mark(doc, era, statuses[i]);
+    else if (pick === 'Turn into invoice') turnIntoInvoice(doc, era, router);
+    else if (made && pick === `Open ${made.number}`) {
       router.push({ pathname: '/doc/[id]', params: docLink(made.id, store.getState().era) });
     } else if (pick === 'Duplicate') {
+      if (stoppedByRed(id)) return;
       const next = store.duplicate(id);
       const kind = store.getState().data.docs.find(d => d.id === id)?.kind;
       if (next != null) router.replace({ pathname: '/doc/[id]', params: docLink(next, store.getState().era) });

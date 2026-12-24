@@ -4,6 +4,12 @@ export async function confirm(title: string, message: string, _ok: string, _dest
   return window.confirm(`${title}\n\n${message}`);
 }
 
+/** Asks for a line of text. Null when cancelled; '' for [without], or when the box is left empty. */
+export async function askText(title: string, message: string, _ok: string, _without: string): Promise<string | null> {
+  const typed = window.prompt(`${title}\n\n${message}`);
+  return typed === null ? null : typed.trim();
+}
+
 export function notify(title: string, message?: string) {
   window.alert(message ? `${title}\n\n${message}` : title);
 }

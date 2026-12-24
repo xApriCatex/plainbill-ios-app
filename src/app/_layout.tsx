@@ -62,6 +62,9 @@ export default function Layout() {
           }}
         />
         <Stack.Screen name="pick/[id]" options={{ title: 'Client', presentation: 'modal' }} />
+        {/* Its header is drawn over the page (as on iOS 26 anyway), so the page starts below it by itself. A sideways drag
+            belongs to the page, which can be zoomed; the edge of the screen still goes back (rule 43ar). */}
+        <Stack.Screen name="preview/[id]" options={{ title: 'Preview', headerTransparent: true, fullScreenGestureEnabled: false }} />
         <Stack.Screen name="business" options={{ title: 'My business' }} />
         <Stack.Screen name="unlock" options={{ presentation: 'modal', headerShown: false }} />
       </Stack>

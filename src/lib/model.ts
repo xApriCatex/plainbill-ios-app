@@ -182,6 +182,12 @@ export function blankLine(i: Pick<Item, 'description' | 'unitCents'>): boolean {
   return !i.description.trim() && i.unitCents === 0;
 }
 
+/** Nothing written on it yet: every line blank, and no notes but the payment details every new invoice starts with. */
+export function nothingOn(doc: Doc, items: readonly Item[], b: Pick<Business, 'paymentNotes'>): boolean {
+  const notes = doc.notes.trim();
+  return items.every(i => i.docId !== doc.id || (blankLine(i) && !i.review)) && (!notes || notes === b.paymentNotes.trim());
+}
+
 export type Who = { name: string; email: string; phone: string; address: string };
 
 const snapOf = (d: Doc): Who => ({ name: d.snapName, email: d.snapEmail, phone: d.snapPhone, address: d.snapAddress });

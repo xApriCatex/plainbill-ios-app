@@ -8,14 +8,15 @@ import { csv, exportBackup } from './backup';
 import { errorWords } from './error-words';
 import { cacheText, logoBase64, logoDataUri } from './files';
 import { invalidReason } from './invalid';
-import { blankLine, isoDay } from './model';
+import { blankLine, docTotals, isoDay, nothingOn, type Data, type Doc } from './model';
 import { fileName, pdfHtml, shareTitle } from './pdf';
 import { pdfFile, shareFile } from './share';
-import { canSend, damagedRecords, flush, forgetSend, getState, noteSend, reloadSentIfNeeded, restoreSettled, sentKnown, setStatus } from './store';
+import { canSend, damagedRecords, flush, forgetSend, getState, noteSend, reloadSentIfNeeded, restoreSettled, sentKnown, setStatus, within } from './store';
 import { isUnlimited } from './unlock';
 
-/** [unsaved]: the file left the phone, but what that changed (the invoice marked sent) could not be saved yet. */
-export type Outcome = { result: 'sent' | 'closed' | 'limit' | 'failed'; message?: string; unsaved?: boolean };
+/** [unsaved]: the file left the phone, but what that changed (the invoice marked sent) could not be saved yet.
+ *  [partial]: it was sent, but damaged records may be missing from it, or it comes to nothing. */
+export type Outcome = { result: 'sent' | 'closed' | 'limit' | 'failed'; message?: string; unsaved?: boolean; partial?: boolean };
 
 // Ask before rendering or writing anything. A dismissed home notice is not consent.
 async function complete(kind: 'PDF' | 'backup' | 'spreadsheet', docId?: number): Promise<Outcome | null> {
@@ -53,6 +54,43 @@ const why = (e: unknown, fallback: string) => `${fallback} ${errorWords(e)}`;
 /** Ids of documents whose PDF has left the phone this session: those are never thrown away as empty. */
 export const sentThisSession = new Set<number>();
 
+/** Why this document cannot be made into a PDF to send yet; null when it can. An empty draft would cost a free send. */
+export function notReady(docId: number): string | null {
+  const { data } = getState();
+  const doc = data.docs.find(d => d.id === docId);
+  if (!doc) return 'This document is gone.';
+  const red = invalidReason(docId);
+  if (red) return red;
+  if (data.items.some(i => i.docId === docId && i.review)) {
+    return 'A line on this document lost its price or quantity in a damaged file. Check the marked lines, then send it.';
+  }
+  if (doc.status === 'DRAFT' && nothingOn(doc, data.items, data.business)) {
+    return `There is nothing on ${doc.number} yet. Write what you did and the price, then send it.`;
+  }
+  return null;
+}
+
+/** The one place a document becomes a PDF, so what is looked at first is what is sent. */
+const makePdf = async (data: Data, doc: Doc) =>
+  pdfFile(pdfHtml(data, doc.id, await logoDataUri(data.business.logo), locale()), fileName(doc, data.business.name));
+
+export const PREVIEW_MS = 20_000;
+
+/** The PDF to look at. Nothing leaves the phone, nothing is counted and nothing about the document changes. */
+export async function previewPdf(docId: number, era: number): Promise<{ uri: string } | { message: string }> {
+  const { data, era: now, loadFailed } = getState();
+  const doc = now === era ? data.docs.find(d => d.id === docId) : undefined;
+  if (!doc) return { message: 'This document is gone.' };
+  if (loadFailed) return { message: 'Plainbill could not read your saved data, so no file was made.' };
+  const red = invalidReason(docId);
+  if (red) return { message: red };
+  try {
+    return { uri: await within(makePdf(data, doc), PREVIEW_MS) };
+  } catch (e) {
+    return { message: why(e, 'The PDF could not be made.') };
+  }
+}
+
 // One send at a time: a second tap (or another invoice) waits its turn, so two sends can never both pass the free limit.
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -77,11 +115,8 @@ async function sendOne(docId: number, tappedEra: number): Promise<Outcome> {
   const data = getState().data;
   const doc = data.docs.find(d => d.id === docId);
   if (!doc) return { result: 'failed', message: 'This document is gone.' };
-  const red = invalidReason(docId);
-  if (red) return { result: 'failed', message: red };
-  if (data.items.some(i => i.docId === docId && i.review)) {
-    return { result: 'failed', message: 'A line on this document lost its price or quantity in a damaged file. Check the marked lines, then send it.' };
-  }
+  const stopped = notReady(docId);
+  if (stopped) return { result: 'failed', message: stopped };
   if (damagedRecords() || getState().loadFailed) {
     const stop = await complete('PDF', docId);
     if (stop) return stop;
@@ -110,8 +145,7 @@ async function sendOne(docId: number, tappedEra: number): Promise<Outcome> {
   try {
     // Never send a PDF whose invoice and number are not safely on the phone.
     if (!(await flush())) return { result: 'failed', message: 'The phone could not save this invoice, so it was not sent. Free up some space and try again.' };
-    const html = pdfHtml(data, docId, await logoDataUri(data.business.logo), locale());
-    const uri = await pdfFile(html, fileName(doc, data.business.name));
+    const uri = await makePdf(data, doc);
     // Access is asked again at the last moment before the sheet (a refund while the PDF was being made counts), against
     // the same month as the first check.
     await restoreSettled();
@@ -132,7 +166,7 @@ async function sendOne(docId: number, tappedEra: number): Promise<Outcome> {
     if (!saved && charged) forgetSend(charged);
     await reloadSentIfNeeded();
     if (!saved) return { result: 'sent', unsaved: true, message: SENT_UNSAVED };
-    return { result: 'sent' };
+    return damagedRecords() || docTotals(doc, data.items).total === 0n ? { result: 'sent', partial: true } : { result: 'sent' };
   } catch (e) {
     return { result: 'failed', message: why(e, 'The PDF could not be made.') };
   }

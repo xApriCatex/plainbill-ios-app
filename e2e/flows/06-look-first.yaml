@@ -40,8 +40,13 @@ name: Nothing empty is sent, and looking first is free
     visible: "This is what your client gets\\. Nothing is sent yet\\."
     timeout: 30000
 - assertVisible: "Your name is missing from it\\. Add it"
-- waitForAnimationToEnd:
-    timeout: 20000
+# The phone's web view takes seconds to start on a simulator, and shows still white paper until then, which "the animation has
+# ended" takes for done: the first picture was taken 1 s too early (run 51536997503), while flow 07's, 17 s after opening the
+# preview, showed the invoice. So the robot keeps its hands off for 30 s; a page still white after that is a real fault.
+- repeat:
+    times: 6
+    commands:
+      - evalScript: "${var t = Date.now(); while (Date.now() - t < 5000) {}}"
 - assertNotVisible: "Make it again"
 - takeScreenshot: 16-preview
 - stopApp

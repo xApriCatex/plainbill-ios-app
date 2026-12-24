@@ -9,16 +9,18 @@ type Props = {
   busy?: boolean;
   disabled?: boolean;
   hint?: string;
+  testID?: string;
   style?: StyleProp<ViewStyle>;
 };
 
-export function Button({ label, onPress, kind = 'primary', busy, disabled, hint, style }: Props) {
+export function Button({ label, onPress, kind = 'primary', busy, disabled, hint, testID, style }: Props) {
   const c = useColors();
   const bg = kind === 'primary' ? c.primary : kind === 'secondary' ? c.card : 'transparent';
   const fg = kind === 'primary' ? c.onPrimary : c.text;
   const off = disabled || busy;
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}

@@ -28,6 +28,7 @@ async function named(era: number): Promise<boolean> {
   return true;
 }
 
+/** The outcome when the PDF has left the phone; null for every other end, each of which has been said by then. */
 async function sendAndSay(id: number, era: number, showLimit: () => void): Promise<Outcome | null> {
   if (getState().era !== era) return null;
   const stop = notReady(id);
@@ -57,13 +58,14 @@ async function sendAndSay(id: number, era: number, showLimit: () => void): Promi
 export function useSendPdf(id: number, era: number, onSent: (r: Outcome) => void) {
   const router = useRouter();
   const [sending, setSending] = useState(false);
-  // Read at the tap: a second tap that lands before the button has turned grey sends nothing twice.
+  // Read at the tap (rule 43bw): a second tap that lands before the button has turned grey does nothing.
   const busy = useRef(false);
   const send = () => {
     if (busy.current) return;
     busy.current = true;
     setSending(true);
-    void sendAndSay(id, era, () => router.push({ pathname: '/unlock', params: { limit: '1' } }))
+    const showLimit = () => router.push({ pathname: '/unlock', params: { limit: '1' } });
+    void sendAndSay(id, era, showLimit)
       .finally(() => {
         busy.current = false;
         setSending(false);
@@ -75,7 +77,7 @@ export function useSendPdf(id: number, era: number, onSent: (r: Outcome) => void
   return { send, sending };
 }
 
-// A PDF sent from its preview is celebrated on the document, which takes this the moment it is back in front.
+// A PDF sent from its preview is shown as sent on the document, which takes this the moment it is back in front.
 let handed: { id: number; era: number; r: Outcome } | null = null;
 
 export function handOver(id: number, era: number, r: Outcome) {

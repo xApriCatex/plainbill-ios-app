@@ -1,26 +1,28 @@
 // One invoice or estimate: client, dates, lines (with earlier lines offered as you type), discount, tax, notes, and
 // Send PDF. Everything saves as it is typed. A brand-new document left with nothing in it is thrown away.
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { oncePerBurst } from '@/lib/burst';
 import { decimalMark, decimalsNote, editText, format, FULL_RATE, lineTotal, parseCents, parseMilli, parseRate, plainCents, plainMilli, plainRate } from '@/lib/money';
-import { clearInvalid, invalidReason, markInvalid } from '@/lib/invalid';
-import { docTotals, itemsOf, openedIn, overdue, roundingOf, shownClient, type Item } from '@/lib/model';
+import { clearInvalid, markInvalid } from '@/lib/invalid';
+import { docLink, docTotals, itemsOf, openedIn, overdue, roundingOf, shownClient, type Item } from '@/lib/model';
 import { dueFrom, suggestions } from '@/lib/ops';
-import { sendPdf, sentThisSession } from '@/lib/send';
+import { sentThisSession, type Outcome } from '@/lib/send';
 import * as store from '@/lib/store';
 import { getState, useStore } from '@/lib/store';
-import { notify } from '@/ui/ask';
 import { Button } from '@/ui/Button';
 import { DateField } from '@/ui/DateField';
+import { stoppedByRed } from '@/ui/docActions';
 import { Field, NumberField } from '@/ui/Field';
 import { Icon } from '@/ui/Icon';
 import { SaveNote } from '@/ui/SaveNote';
+import { SentCard, sentWords } from '@/ui/SentCard';
 import { StatusLabel } from '@/ui/StatusLabel';
 import { haptic, useColors } from '@/ui/theme';
+import { takeSent, useSendPdf } from '@/ui/useSendPdf';
 import { useBigText } from '@/ui/bigText';
 import { est, Tax } from '@/lib/words';
 import { afterSend } from '@/lib/rate';
@@ -38,8 +40,17 @@ const readDiscount = (t: string) => {
   return v != null && v <= FULL_RATE ? v : null;
 };
 
+/** Rule 41r: read again when the rating prompt is due. It is still a good send while the document stands as sent and no
+ *  warning is up. */
+function stillGood(id: number, era: number) {
+  const s = getState();
+  const doc = s.data.docs.find(d => d.id === id);
+  return s.era === era && !!doc && doc.status !== 'DRAFT' && !s.loadFailed && !s.saveFailed && !s.saveWaiting && !s.allowanceUnread && !s.cleanupFailed;
+}
+
 export default function DocScreen() {
   const one = useBigText() ? undefined : 1;
+  const stacked = useWindowDimensions().width < 360 || !one;
   const c = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -48,8 +59,8 @@ export default function DocScreen() {
   const fresh = params.fresh === '1';
 
   // The book this screen was opened in: after a restore its document counts as gone (rule 43cj).
-  const era = useRef(openedIn(params, getState().era));
-  const doc = useStore(s => (s.era === era.current ? s.data.docs.find(d => d.id === id) : undefined));
+  const [era] = useState(() => openedIn(params, getState().era));
+  const doc = useStore(s => (s.era === era ? s.data.docs.find(d => d.id === id) : undefined));
   const ready = useStore(s => s.ready);
   const loadFailed = useStore(s => s.loadFailed);
   const allItems = useStore(s => s.data.items);
@@ -64,7 +75,9 @@ export default function DocScreen() {
   useEffect(() => () => clearInvalid(owner), [owner]);
   const [focusLine, setFocusLine] = useState<number | null>(null);
   const [typed, setTyped] = useState('');
-  const [sending, setSending] = useState(false);
+  const [justSent, setJustSent] = useState(false);
+  const [barHeight, setBarHeight] = useState(0);
+  const scroll = useRef<ScrollViewInstance>(null);
 
   // Thrown away on leaving only if it was new, never touched, its PDF never left the phone, and no restore came between.
   const touched = useRef(false);
@@ -72,13 +85,43 @@ export default function DocScreen() {
   const typingIn = useRef<number | null>(null);
   useEffect(
     () => () => {
-      if (fresh && !touched.current && !sentThisSession.has(id) && getState().era === era.current) store.dropIfEmpty(id);
+      if (fresh && !touched.current && !sentThisSession.has(id) && getState().era === era) store.dropIfEmpty(id);
     },
-    [fresh, id],
+    [fresh, id, era],
   );
   const touch = () => {
     touched.current = true;
   };
+
+  // Once a PDF has gone, from here or from its preview: shown at the top, and the rating prompt may follow while the
+  // person is still looking at it.
+  const inFront = useRef(false);
+  const celebrate = useCallback(
+    (r: Outcome) => {
+      touched.current = true;
+      const s = getState();
+      const sent = s.era === era ? s.data.docs.find(d => d.id === id) : undefined;
+      if (r.unsaved || !sent) return;
+      haptic.done();
+      setJustSent(true);
+      scroll.current?.scrollTo({ y: 0, animated: true });
+      const total = format(docTotals(sent, s.data.items).total, sent.currency);
+      AccessibilityInfo.announceForAccessibility(sentWords(total, shownClient(sent, s.data.clients)?.name ?? ''));
+      void afterSend(!r.partial, () => inFront.current && stillGood(id, era));
+    },
+    [id, era],
+  );
+  const { send, sending } = useSendPdf(id, era, celebrate);
+  useFocusEffect(
+    useCallback(() => {
+      inFront.current = true;
+      const r = takeSent(id, era);
+      if (r) celebrate(r);
+      return () => {
+        inFront.current = false;
+      };
+    }, [id, era, celebrate]),
+  );
 
   if (!doc) {
     return (
@@ -97,52 +140,33 @@ export default function DocScreen() {
   const late = overdue(doc, today);
   const from = doc.fromEstimateId != null ? getState().data.docs.find(d => d.id === doc.fromEstimateId) : undefined;
 
-  const send = async () => {
-    if (getState().era !== era.current) return;
-    const red = invalidReason(id);
-    if (red) {
-      haptic.no();
-      notify(red);
-      return;
-    }
-    setSending(true);
-    const r = await sendPdf(id);
-    setSending(false);
-    if (r.result === 'limit') {
-      haptic.no();
-      router.push({ pathname: '/unlock', params: { limit: '1' } });
-    } else if (r.result === 'failed') {
-      haptic.no();
-      notify('The PDF was not sent', r.message); // raw-ok: send.ts words it
-    } else if (r.result === 'sent' && r.unsaved) {
-      // The PDF went, but its new status is not on the phone yet: say so plainly, and no rating prompt.
-      haptic.no();
-      notify('Sent, but not saved', r.message); // raw-ok: send.ts words it
-    } else if (r.result === 'sent') {
-      haptic.done();
-      touch();
-      void afterSend();
-    }
+  const preview = () => {
+    if (getState().era !== era || stoppedByRed(id)) return;
+    oncePerBurst(`preview:${id}`, () => router.push({ pathname: '/preview/[id]', params: docLink(id, era) }));
   };
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <ScrollView
+        ref={scroll}
         contentInsetAdjustmentBehavior="automatic"
+        // The number keyboards have no Done key and cover the Send button: scrolling puts them away.
+        keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.wrap, { paddingBottom: 140 + insets.bottom }]}>
+        contentContainerStyle={[styles.wrap, { paddingBottom: Math.max(140 + insets.bottom, barHeight + 24) }]}>
         <View style={styles.statusRow}>
           <StatusLabel doc={doc} late={late} />
           {from && <Text style={[styles.small, { color: c.muted }]}>From {est} {from.number}</Text>}
         </View>
+        <SentCard doc={doc} era={era} total={money(t.total)} who={who?.name ?? ''} late={late} justSent={justSent} />
 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={who?.name.trim() ? `Client, ${who.name}` : 'Choose a client'}
           onPress={() => {
             touch();
-            router.push({ pathname: '/pick/[id]', params: { id: String(id), era: String(era.current) } });
+            router.push({ pathname: '/pick/[id]', params: { id: String(id), era: String(era) } });
           }}
           style={({ pressed }) => [styles.card, { backgroundColor: pressed ? c.photoBg : c.card, borderColor: c.line }]}>
           <View style={{ flex: 1 }}>
@@ -209,7 +233,7 @@ export default function DocScreen() {
               if (typingIn.current === it.id) typingIn.current = null;
               setTimeout(() => setFocusLine(f => (f === it.id ? null : f)), 250);
               // The iPhone keyboard can add a space after a picked line (robot run 50414382296): it is not kept.
-              const now = getState().era === era.current ? getState().data.items.find(x => x.id === it.id) : undefined;
+              const now = getState().era === era ? getState().data.items.find(x => x.id === it.id) : undefined;
               if (now && now.description !== now.description.trimEnd()) store.editItem(it.id, { description: now.description.trimEnd() });
             }}
             onType={s => {
@@ -229,7 +253,7 @@ export default function DocScreen() {
               store.editItem(it.id, change);
             }}
             onRemove={() => {
-              if (getState().era !== era.current) return;
+              if (getState().era !== era) return;
               touch();
               store.removeItem(it.id);
             }}
@@ -301,18 +325,22 @@ export default function DocScreen() {
       </ScrollView>
 
       <View
+        onLayout={e => setBarHeight(e.nativeEvent.layout.height)}
         style={[
           styles.bar,
-          !one && { flexDirection: 'column', alignItems: 'stretch' },
+          stacked && { flexDirection: 'column', alignItems: 'stretch' },
           { paddingBottom: 12 + insets.bottom, backgroundColor: c.bg, borderColor: c.line },
         ]}>
-        <View style={{ flex: one ? 1 : undefined }}>
+        <View style={stacked ? styles.totalRow : { flex: 1 }}>
           <Text style={[styles.small, { color: c.muted }]}>Total</Text>
           <Text style={[styles.total, { color: c.text }]} numberOfLines={one} adjustsFontSizeToFit={!!one}>
             {money(t.total)}
           </Text>
         </View>
-        <Button label="Send PDF" busy={sending} onPress={send} style={{ minWidth: 150 }} />
+        <View style={styles.actions}>
+          <Button label="Preview" kind="secondary" onPress={preview} style={styles.action} />
+          <Button label="Send PDF" busy={sending} onPress={send} style={[styles.action, styles.sendAction]} />
+        </View>
       </View>
     </View>
   );
@@ -481,10 +509,14 @@ const styles = StyleSheet.create({
     bottom: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 10,
     paddingHorizontal: 16,
     paddingTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  totalRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  action: { flexGrow: 1, paddingHorizontal: 14 },
+  sendAction: { minWidth: 120 },
   total: { fontSize: 22, lineHeight: 28, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

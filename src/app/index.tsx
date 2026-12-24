@@ -56,6 +56,19 @@ export default function Home() {
       .map(d => ({ doc: d, who: shownClient(d, clients)?.name.trim() ?? '', total: docTotals(d, byDoc.get(d.id) ?? []).total }));
   }, [tab, docs, items, clients]);
 
+  // Sent and not marked paid, added up for each currency, so the list also says what is still to come in.
+  const unpaid = useMemo(() => {
+    const sums = new Map<string, bigint>();
+    let late = 0;
+    for (const r of rows) {
+      if (r.doc.kind !== 'INV' || r.doc.status !== 'SENT') continue;
+      sums.set(r.doc.currency, (sums.get(r.doc.currency) ?? 0n) + r.total);
+      if (overdue(r.doc, today)) late++;
+    }
+    if (!sums.size) return '';
+    return `Not marked paid yet: ${[...sums].map(([code, n]) => format(n, code)).join(' + ')}${late ? ` (${late} overdue)` : ''}`;
+  }, [rows, today]);
+
   const people = useMemo(
     () => [...clients].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id - b.id),
     [clients],
@@ -126,6 +139,7 @@ export default function Home() {
           {Math.min(sentThisMonth, FREE_PER_MONTH)} of {FREE_PER_MONTH} free invoices sent this month. {Est}s are always free.
         </Text>
       )}
+      {!!unpaid && <Text style={[styles.unpaid, { color: c.text }]}>{unpaid}</Text>}
     </View>
   );
 
@@ -239,6 +253,7 @@ const styles = StyleSheet.create({
   banner: { borderRadius: 12, padding: 14 },
   bannerText: { fontSize: 15, lineHeight: 21 },
   quota: { fontSize: 13, lineHeight: 18 },
+  unpaid: { fontSize: 16, lineHeight: 22, fontWeight: '600', fontVariant: ['tabular-nums'] },
   empty: { fontSize: 16, lineHeight: 22, textAlign: 'center', paddingHorizontal: 32 },
   emptyBox: { paddingTop: 36, gap: 20 },
   row: {
